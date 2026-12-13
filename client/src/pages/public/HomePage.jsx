@@ -634,8 +634,8 @@ function ProductSection({ products = [], loading = false, kicker, title, link, r
   <section className="hexa-container py-12 sm:py-14">
    <SectionHead kicker={kicker} title={title} link={link} />
    {loading ? <CardsSkeleton /> : products.length ? (
-    <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.08 }} className="mt-6 grid grid-cols-2 gap-2.5 sm:gap-4">
-     {products.map((product) => <motion.div key={product._id} variants={reveal} className="min-w-0"><ProductCard product={product} /></motion.div>)}
+    <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.08 }} className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+     {products.map((product) => <motion.div key={product._id} variants={reveal}><ProductCard product={product} /></motion.div>)}
     </motion.div>
    ) : <div className="mt-6"><EmptyState title="Nothing here yet" /></div>}
   </section>
@@ -718,7 +718,7 @@ function UIIcon({ icon, size = 18, strokeWidth = 1.7, className = '' }) {
 
 function CardsSkeleton() {
  return (
-  <div className="mt-6 grid grid-cols-2 gap-2.5 sm:gap-4">
+  <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
    {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-[390px] animate-pulse rounded-[18px] border border-[var(--hexa-border)] bg-[var(--hexa-card)]" />)}
   </div>
  )
