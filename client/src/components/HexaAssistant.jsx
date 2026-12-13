@@ -55,6 +55,35 @@ function getOfflineFallbackNudge(pathname) {
   }
 }
 
+function getBehaviorHistory() {
+  let shownIntents = []
+  let lastNudgeAt = 0
+  try {
+    shownIntents = JSON.parse(sessionStorage.getItem('hexa_shown_intents') || '[]')
+    lastNudgeAt = Number(sessionStorage.getItem('hexa_last_nudge_at') || '0')
+  } catch {
+    shownIntents = []
+    lastNudgeAt = 0
+  }
+  return {
+    shownIntents: Array.isArray(shownIntents) ? shownIntents : [],
+    lastNudgeSecondsAgo:
+      lastNudgeAt > 0 ? Math.max(0, Math.floor((Date.now() - lastNudgeAt) / 1000)) : null,
+  }
+}
+
+function recordNudgeShown(intent) {
+  const { shownIntents } = getBehaviorHistory()
+  const nextIntents =
+    intent && !shownIntents.includes(intent) ? [...shownIntents, intent].slice(-20) : shownIntents
+  try {
+    sessionStorage.setItem('hexa_shown_intents', JSON.stringify(nextIntents))
+    sessionStorage.setItem('hexa_last_nudge_at', String(Date.now()))
+  } catch {
+    // ignore sessionStorage quota errors
+  }
+}
+
 export default function HexaAssistant() {
   const { user, isAuthenticated } = useAuth()
   const cart = useCart()
@@ -81,13 +110,25 @@ export default function HexaAssistant() {
 
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [showFloatingBubble, setShowFloatingBubble] = useState(true)
+  const [showFloatingBubble, setShowFloatingBubble] = useState(false)
+  const [isHoveringBubble, setIsHoveringBubble] = useState(false)
   const [floatingMode, setFloatingMode] = useState('hint') // 'hint' | 'reply'
   const [behaviorNudge, setBehaviorNudge] = useState(null)
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
   const routeKey = `${location.pathname}${location.search}`
   const prevRouteRef = useRef(null)
+
+  const handleDismissFloatingBubble = () => {
+    setShowFloatingBubble(false)
+    setIsHoveringBubble(false)
+    try {
+      // Start a 3-minute quiet cooldown when the user manually closes an unsolicited nudge
+      sessionStorage.setItem('hexa_last_nudge_at', String(Date.now() + 60000))
+    } catch {
+      // ignore sessionStorage errors
+    }
+  }
 
   const getNavigationSignals = (currentRoute) => {
     let trail = []
@@ -119,15 +160,15 @@ export default function HexaAssistant() {
     }
   }
 
-  // Ask Python HEXA AI behavior engine to interpret navigation, cart, and revisit behavior
+  // Quietly observe browsing behavior; let Python speak ONLY when helpful hesitation or genuine intent occurs
   useEffect(() => {
     const navChanged = prevRouteRef.current !== null && prevRouteRef.current !== routeKey
     prevRouteRef.current = routeKey
 
     const { recentPages, visitCount } = getNavigationSignals(routeKey)
     if (navChanged && !isOpen) {
-      setFloatingMode('hint')
-      setShowFloatingBubble(true)
+      setFloatingMode((prev) => (prev === 'reply' ? prev : 'hint'))
+      setShowFloatingBubble((prev) => (floatingMode === 'reply' ? prev : false))
     }
 
     if (isOpen) return undefined
@@ -141,8 +182,14 @@ export default function HexaAssistant() {
       guestViewProductIds = []
     }
 
-    const requestBehaviorFromPython = (dwellSeconds) =>
-      fetchBehaviorNudge(
+    const requestBehaviorFromPython = (dwellSeconds) => {
+      const { shownIntents, lastNudgeSecondsAgo } = getBehaviorHistory()
+      // Respect user dismissal / recent popup cooldown before polling
+      if (lastNudgeSecondsAgo !== null && lastNudgeSecondsAgo < 120) {
+        return Promise.resolve()
+      }
+
+      return fetchBehaviorNudge(
         {
           page: routeKey,
           recentPages,
@@ -151,37 +198,50 @@ export default function HexaAssistant() {
           cartItemCount: cart?.items?.length || 0,
           cartProductIds,
           guestViewProductIds,
+          shownIntents,
+          lastNudgeSecondsAgo,
           userName: isAuthenticated ? user?.name || '' : '',
         },
         controller.signal
       ).then((res) => {
-        if (!controller.signal.aborted && res?.success && res?.message) {
+        if (!controller.signal.aborted && res?.success) {
           setBehaviorNudge(res)
-          if (res.action === 'silent') {
-            setShowFloatingBubble(false)
+          if (res.action && res.action !== 'silent' && res.message) {
+            recordNudgeShown(res.intent)
+            setFloatingMode('hint')
+            setShowFloatingBubble(true)
           }
         }
       })
+    }
 
-    const initialTimer = setTimeout(() => {
-      requestBehaviorFromPython(0)
-    }, 350)
+    const isSupportOrRevisit =
+      visitCount >= 2 ||
+      (location.pathname.startsWith('/account') &&
+        (location.search.includes('support') || location.search.includes('refunds')))
+    const isHomePage = location.pathname === '/' || location.pathname === ''
+    const isHesitationCandidate =
+      location.pathname.startsWith('/checkout') ||
+      location.pathname.startsWith('/cart') ||
+      location.pathname.startsWith('/product/') ||
+      location.pathname.startsWith('/wallet')
 
-    // Re-evaluate dwell hesitation if user lingers on checkout or a product page
-    const isHighIntentPage =
-      location.pathname.startsWith('/checkout') || location.pathname.startsWith('/product/')
-    const dwellTimer = isHighIntentPage
-      ? setTimeout(() => {
-          requestBehaviorFromPython(12)
-        }, 12000)
+    const initialTimer = isSupportOrRevisit
+      ? setTimeout(() => requestBehaviorFromPython(5), 5000)
+      : isHomePage
+      ? setTimeout(() => requestBehaviorFromPython(8), 8000)
+      : null
+
+    const dwellTimer = isHesitationCandidate
+      ? setTimeout(() => requestBehaviorFromPython(12), 12000)
       : null
 
     return () => {
       controller.abort()
-      clearTimeout(initialTimer)
+      if (initialTimer) clearTimeout(initialTimer)
       if (dwellTimer) clearTimeout(dwellTimer)
     }
-  }, [routeKey, isOpen, cart?.items, isAuthenticated, user?.name, location.pathname])
+  }, [routeKey, isOpen, cart?.items, isAuthenticated, user?.name, location.pathname, location.search, floatingMode])
 
   // Save conversation to sessionStorage
   useEffect(() => {
@@ -392,6 +452,17 @@ export default function HexaAssistant() {
       : null
   const showReplyCard =
     hasAskedQuestion && (loading || (floatingMode === 'reply' && Boolean(latestAgentMessage)))
+
+  // Auto-fade unsolicited proactive bubbles after 12s unless the user is hovering or reading an active reply
+  useEffect(() => {
+    if (!isOpen && showFloatingBubble && !showReplyCard && !isHoveringBubble) {
+      const fadeTimer = setTimeout(() => {
+        setShowFloatingBubble(false)
+      }, 12000)
+      return () => clearTimeout(fadeTimer)
+    }
+    return undefined
+  }, [isOpen, showFloatingBubble, showReplyCard, isHoveringBubble])
 
   return (
     <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end">
@@ -690,7 +761,11 @@ export default function HexaAssistant() {
       {/* Messenger Chat-Head AI Bubble + Minimized Pop-Up Message Notification */}
       <div className="flex items-end gap-2.5">
         {!isOpen && showFloatingBubble && (
-          <div className="w-[calc(100vw-6.5rem)] sm:w-[300px] rounded-2xl rounded-br-sm border border-purple-200/90 dark:border-purple-500/35 bg-white/95 dark:bg-[#12111d]/95 backdrop-blur-xl text-gray-800 dark:text-gray-100 p-3 text-xs shadow-[0_14px_34px_rgba(15,10,35,0.22)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.6)] animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <div
+            onMouseEnter={() => setIsHoveringBubble(true)}
+            onMouseLeave={() => setIsHoveringBubble(false)}
+            className="w-[calc(100vw-6.5rem)] sm:w-[300px] rounded-2xl rounded-br-sm border border-purple-200/90 dark:border-purple-500/35 bg-white/95 dark:bg-[#12111d]/95 backdrop-blur-xl text-gray-800 dark:text-gray-100 p-3 text-xs shadow-[0_14px_34px_rgba(15,10,35,0.22)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.6)] animate-in fade-in slide-in-from-bottom-2 duration-200"
+          >
             {/* Pop-Up Header */}
             <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-gray-100 dark:border-white/10">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -705,7 +780,7 @@ export default function HexaAssistant() {
 
               <button
                 type="button"
-                onClick={() => setShowFloatingBubble(false)}
+                onClick={handleDismissFloatingBubble}
                 aria-label="Dismiss pop-up message"
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200/70 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200 transition cursor-pointer"
               >

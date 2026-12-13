@@ -61,9 +61,9 @@ def analyze_user_behavior(payload: BehaviorRequest) -> BehaviorSignal:
     product_views_in_trail = [r for r in recent if r.startswith("/product/")]
     distinct_products_viewed = len(set(product_views_in_trail)) + len(payload.guestViewProductIds)
 
-    # 1. Checkout page or cart abandonment / hesitation pattern
+    # 1. Checkout page: stay quiet on initial load; speak up ONLY on real hesitation (revisit or lingering >= 12s)
     if path.startswith("/checkout"):
-        if payload.visitCount >= 2 or payload.dwellSeconds >= 10:
+        if payload.visitCount >= 2 or payload.dwellSeconds >= 12:
             return BehaviorSignal(
                 intent="checkout_hesitation",
                 action="assist",
@@ -75,33 +75,32 @@ def analyze_user_behavior(payload: BehaviorRequest) -> BehaviorSignal:
             )
         return BehaviorSignal(
             intent="checkout_active",
-            action="assist",
+            action="silent",
             badge="Checkout Help",
-            default_message=f"{name_prefix}At checkout? Ask me about active payment options or instant Wallet pay.",
-            suggested_prompt="What payment methods are currently available?",
+            default_message="",
+            suggested_prompt="",
         )
 
     if path.startswith("/cart"):
-        if payload.cartItemCount > 0:
+        if payload.cartItemCount > 0 and (payload.dwellSeconds >= 12 or visited_checkout_before):
             return BehaviorSignal(
-                intent="cart_ready",
+                intent="cart_hesitation",
                 action="assist",
                 badge="Cart Ready",
                 default_message=(
-                    f"{name_prefix}Your cart has {payload.cartItemCount} "
-                    f"{'item' if payload.cartItemCount == 1 else 'items'} ready. Want me to check payment or bundle savings?"
+                    f"{name_prefix}Got questions on your cart items? Ask me about active payment options or Wallet speed."
                 ),
                 suggested_prompt="Which payment method is fastest for my cart?",
             )
         return BehaviorSignal(
-            intent="empty_cart_discovery",
-            action="recommend",
-            badge="Quick Pick",
-            default_message="Cart is empty right now — tell me what subscription or tool you're hunting for.",
-            suggested_prompt="What are the most popular subscriptions right now?",
+            intent="cart_browsing",
+            action="silent",
+            badge="",
+            default_message="",
+            suggested_prompt="",
         )
 
-    # 2. Cart-in-hand hesitation while browsing away from cart/checkout
+    # 2. Cart-in-hand abandonment signal after backing out of checkout
     if payload.cartItemCount > 0 and visited_checkout_before and not path.startswith("/account"):
         return BehaviorSignal(
             intent="checkout_hesitation",
@@ -113,7 +112,7 @@ def analyze_user_behavior(payload: BehaviorRequest) -> BehaviorSignal:
             suggested_prompt="Help me decide on the items in my cart",
         )
 
-    # 3. Product detail page: detect repeat revisit vs active comparison vs deal hunt
+    # 3. Product detail page: stay quiet during quick browsing; speak up on revisit (>= 2) or extended dwell (>= 12s)
     if path.startswith("/product/"):
         slug = path.replace("/product/", "").strip("/").split("/")[0]
         label = _clean_slug_label(slug) or "this product"
@@ -126,7 +125,7 @@ def analyze_user_behavior(payload: BehaviorRequest) -> BehaviorSignal:
                 suggested_prompt=f"Compare available plans and value for {label}",
                 search_hint=label,
             )
-        if visited_offers_before:
+        if visited_offers_before and payload.dwellSeconds >= 10:
             return BehaviorSignal(
                 intent="deal_hunting",
                 action="recommend",
@@ -135,19 +134,27 @@ def analyze_user_behavior(payload: BehaviorRequest) -> BehaviorSignal:
                 suggested_prompt=f"What is the best value option for {label}?",
                 search_hint=label,
             )
+        if payload.dwellSeconds >= 12:
+            return BehaviorSignal(
+                intent="product_evaluation",
+                action="recommend",
+                badge="Plan Guide",
+                default_message=f"Taking a closer look at {label}? Ask me about plan durations or instant delivery.",
+                suggested_prompt=f"Tell me the plans and prices for {label}",
+                search_hint=label,
+            )
         return BehaviorSignal(
-            intent="product_evaluation",
-            action="recommend",
-            badge="Plan Guide",
-            default_message=f"Viewing {label}? Ask me about plan durations, instant delivery, or device limits.",
-            suggested_prompt=f"Tell me the plans and prices for {label}",
-            search_hint=label,
+            intent="product_browsing",
+            action="silent",
+            badge="",
+            default_message="",
+            suggested_prompt="",
         )
 
-    # 4. Support / refund friction
+    # 4. Account pages: keep orders/subscriptions quiet; offer help only on support/refund friction after lingering
     if path.startswith("/account"):
         tab = (qs.get("tab", [""])[0] or "").lower()
-        if tab in {"support", "refunds"}:
+        if tab in {"support", "refunds"} and payload.dwellSeconds >= 4:
             return BehaviorSignal(
                 intent="support_friction",
                 action="assist",
@@ -155,93 +162,46 @@ def analyze_user_behavior(payload: BehaviorRequest) -> BehaviorSignal:
                 default_message=f"{name_prefix}Tell me what went wrong before opening a ticket — I can check it right away.",
                 suggested_prompt="Help me troubleshoot an order or subscription issue",
             )
-        if tab == "subscriptions":
-            return BehaviorSignal(
-                intent="subscription_management",
-                action="assist",
-                badge="Renewal Help",
-                default_message="Managing active plans? Ask me about renewals, expiry dates, or upgrading tiers.",
-                suggested_prompt="Check my subscription renewal options",
-            )
-        if tab == "orders":
-            return BehaviorSignal(
-                intent="order_tracking",
-                action="assist",
-                badge="Order Status",
-                default_message="Checking on an order? Ask where delivered credentials appear or how verification works.",
-                suggested_prompt="Where do my delivered order details appear?",
-            )
         return BehaviorSignal(
             intent="account_management",
-            action="nudge",
-            badge="Account Help",
-            default_message="Need a hand with orders, Wallet balance, or referrals? Ask me right here.",
-            suggested_prompt="Summarize my account and active subscriptions",
+            action="silent",
+            badge="",
+            default_message="",
+            suggested_prompt="",
         )
 
-    # 5. Wallet top-up exploration
+    # 5. Wallet page: help only if customer lingers on top-up options
     if path.startswith("/wallet"):
+        if payload.dwellSeconds >= 12:
+            return BehaviorSignal(
+                intent="wallet_topup_intent",
+                action="assist",
+                badge="Wallet Guide",
+                default_message="Topping up HEXA Wallet? Ask which active payment methods work or how fast credits post.",
+                suggested_prompt="How do I buy Wallet credits and how long does approval take?",
+            )
         return BehaviorSignal(
-            intent="wallet_topup_intent",
-            action="assist",
-            badge="Wallet Guide",
-            default_message="Topping up HEXA Wallet? Ask which active payment methods work or how fast credits post.",
-            suggested_prompt="How do I buy Wallet credits and how long does approval take?",
+            intent="wallet_browsing",
+            action="silent",
+            badge="",
+            default_message="",
+            suggested_prompt="",
         )
 
-    # 6. Offers / bundles
-    if path.startswith("/offers"):
-        return BehaviorSignal(
-            intent="deal_hunting",
-            action="recommend",
-            badge="Bundle Deals",
-            default_message="Checking combo deals? Tell me which apps you use and I will match the best bundle.",
-            suggested_prompt="Which bundle offers give the best savings right now?",
-        )
-
-    # 7. Catalog / category / search comparison
-    if path.startswith("/products"):
+    # 6. Catalog comparison: stay quiet unless actively comparing 3+ products back-and-forth
+    if path.startswith("/products") and distinct_products_viewed >= 3:
         category = (qs.get("category", [""])[0] or "").strip().lower()
-        search_q = (qs.get("search", [""])[0] or "").strip()
-        if search_q:
-            return BehaviorSignal(
-                intent="active_search",
-                action="recommend",
-                badge="Search Assist",
-                default_message=f'Searching for "{search_q}"? I can point you right to the best matching plan.',
-                suggested_prompt=f"Find the best {search_q} plans available",
-                search_hint=search_q,
-                category_hint=category or None,
-            )
-        if distinct_products_viewed >= 2:
-            return BehaviorSignal(
-                intent="comparison_shopping",
-                action="recommend",
-                badge="Comparison",
-                default_message="Comparing a few products? Tell me your budget or top priority and I will narrow it down.",
-                suggested_prompt="Compare the products I was just looking at",
-                category_hint=category or None,
-            )
-        if category:
-            cat_label = _clean_slug_label(category)
-            return BehaviorSignal(
-                intent="browsing_category",
-                action="recommend",
-                badge=cat_label,
-                default_message=f"Browsing {cat_label}? Ask me for pricing tiers or top picks in this category.",
-                suggested_prompt=f"What are the top {cat_label} plans right now?",
-                category_hint=category,
-            )
         return BehaviorSignal(
-            intent="catalog_browsing",
+            intent="comparison_shopping",
             action="recommend",
-            badge="Catalog Guide",
-            default_message="Looking around the catalog? Tell me what app or game you need and I will shortlist options.",
-            suggested_prompt="Recommend popular subscriptions based on what I've viewed",
+            badge="Comparison",
+            default_message="Comparing several products? Tell me your budget or priority and I will narrow it down.",
+            suggested_prompt="Compare the products I was just looking at",
+            category_hint=category or None,
         )
 
-    # 8. Home landing / returning shopper
-    if distinct_products_viewed > 0 or payload.cartItemCount > 0:
+    # 7. Returning shopper on Home after viewing multiple products or leaving items in cart
+    if (path == "/" or path == "") and (distinct_products_viewed >= 2 or payload.cartItemCount > 0) and payload.dwellSeconds >= 6:
         return BehaviorSignal(
             intent="returning_interest",
             action="recommend",
@@ -250,12 +210,22 @@ def analyze_user_behavior(payload: BehaviorRequest) -> BehaviorSignal:
             suggested_prompt="What do you recommend based on what I recently viewed?",
         )
 
+    # 8. Gentle 1-time welcome on Home ONLY after settling in for >= 8s with no prior navigation noise
+    if (path == "/" or path == "") and len(payload.recentPages) <= 1 and payload.dwellSeconds >= 8:
+        return BehaviorSignal(
+            intent="first_visit",
+            action="nudge",
+            badge="HEXA Concierge",
+            default_message=f"{name_prefix}Looking for a subscription, software key, or game top-up? Ask me anything.",
+            suggested_prompt="What services and subscriptions can I buy here?",
+        )
+
     return BehaviorSignal(
-        intent="first_visit",
-        action="nudge",
-        badge="HEXA Concierge",
-        default_message=f"{name_prefix}Looking for a subscription, software key, or game top-up? Ask me anything.",
-        suggested_prompt="What services and subscriptions can I buy here?",
+        intent="casual_browsing",
+        action="silent",
+        badge="",
+        default_message="",
+        suggested_prompt="",
     )
 
 
@@ -289,6 +259,21 @@ class BehaviorService:
         gemini_service: Any,
     ) -> BehaviorResponse:
         signal = analyze_user_behavior(payload)
+
+        # Human-courtesy restraint: stay silent on casual browsing, repeated intents, or within 120s cooldown
+        shown_set = {str(item).strip() for item in (payload.shownIntents or []) if item}
+        in_cooldown = payload.lastNudgeSecondsAgo is not None and payload.lastNudgeSecondsAgo < 120
+        if signal.action == "silent" or signal.intent in shown_set or in_cooldown:
+            return BehaviorResponse(
+                success=True,
+                intent=signal.intent,
+                action="silent",
+                badge="",
+                message="",
+                suggestedPrompt="",
+                products=[],
+                source="behavior-engine",
+            )
 
         cache_key = "|".join([
             signal.intent,

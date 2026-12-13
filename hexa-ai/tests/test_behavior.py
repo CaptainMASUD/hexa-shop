@@ -94,10 +94,17 @@ def test_behavior_analyzer_detects_support_friction():
         BehaviorRequest(
             page="/account?tab=support",
             recentPages=["/account?tab=orders", "/account?tab=support"],
+            dwellSeconds=5,
         )
     )
     assert sig.intent == "support_friction"
     assert sig.action == "assist"
+
+
+def test_behavior_analyzer_stays_silent_on_casual_page_visits():
+    assert analyze_user_behavior(BehaviorRequest(page="/products?category=streaming", dwellSeconds=0)).action == "silent"
+    assert analyze_user_behavior(BehaviorRequest(page="/checkout", visitCount=1, dwellSeconds=0)).action == "silent"
+    assert analyze_user_behavior(BehaviorRequest(page="/product/netflix-premium", visitCount=1, dwellSeconds=0)).action == "silent"
 
 
 def test_behavior_route_returns_gemini_nudge_with_product_context():
@@ -139,7 +146,8 @@ def test_behavior_route_falls_back_gracefully_without_gemini_key():
         "/api/behavior",
         json={
             "page": "/cart",
-            "recentPages": ["/products", "/cart"],
+            "recentPages": ["/checkout", "/cart"],
+            "dwellSeconds": 12,
             "cartItemCount": 2,
             "cartProductIds": ["p1"],
         },
@@ -147,9 +155,44 @@ def test_behavior_route_falls_back_gracefully_without_gemini_key():
 
     assert response.status_code == 200
     body = response.json()
-    assert body["intent"] == "cart_ready"
+    assert body["intent"] == "cart_hesitation"
+    assert body["action"] == "assist"
     assert body["source"] == "behavior-engine"
-    assert "2 items" in body["message"]
+    assert "cart items" in body["message"]
+
+
+def test_behavior_route_respects_shown_intents_and_cooldown():
+    app = create_app(
+        settings=make_settings(GEMINI_API_KEY=""),
+        hexa_api_service=FakeBehaviorContextService(),
+    )
+    client = TestClient(app)
+
+    repeated = client.post(
+        "/api/behavior",
+        json={
+            "page": "/checkout",
+            "recentPages": ["/cart", "/checkout"],
+            "visitCount": 2,
+            "dwellSeconds": 15,
+            "shownIntents": ["checkout_hesitation"],
+        },
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["action"] == "silent"
+
+    cooled = client.post(
+        "/api/behavior",
+        json={
+            "page": "/checkout",
+            "recentPages": ["/cart", "/checkout"],
+            "visitCount": 2,
+            "dwellSeconds": 15,
+            "lastNudgeSecondsAgo": 45,
+        },
+    )
+    assert cooled.status_code == 200
+    assert cooled.json()["action"] == "silent"
 
 
 def test_chat_route_forwards_behavior_journey_into_runtime_context():

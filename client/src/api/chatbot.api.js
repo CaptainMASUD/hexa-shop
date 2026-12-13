@@ -64,6 +64,8 @@ export const fetchBehaviorNudge = async (
     cartItemCount = 0,
     cartProductIds = [],
     guestViewProductIds = [],
+    shownIntents = [],
+    lastNudgeSecondsAgo = null,
     userName = '',
   },
   signal
@@ -89,6 +91,11 @@ export const fetchBehaviorNudge = async (
         cartItemCount: Math.max(0, Number(cartItemCount) || 0),
         cartProductIds: Array.isArray(cartProductIds) ? cartProductIds : [],
         guestViewProductIds: Array.isArray(guestViewProductIds) ? guestViewProductIds : [],
+        shownIntents: Array.isArray(shownIntents) ? shownIntents.slice(-20) : [],
+        lastNudgeSecondsAgo:
+          typeof lastNudgeSecondsAgo === 'number' && Number.isFinite(lastNudgeSecondsAgo)
+            ? Math.max(0, Math.round(lastNudgeSecondsAgo))
+            : null,
         userName: userName ? String(userName).slice(0, 80) : null,
       },
       { headers, timeout: 8000, signal }

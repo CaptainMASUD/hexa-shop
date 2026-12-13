@@ -70,6 +70,8 @@ class BehaviorRequest(BaseModel):
     cartItemCount: int = Field(default=0, ge=0, le=100)
     cartProductIds: list[str] = Field(default_factory=list, max_length=20)
     guestViewProductIds: list[str] = Field(default_factory=list, max_length=20)
+    shownIntents: list[str] = Field(default_factory=list, max_length=20)
+    lastNudgeSecondsAgo: int | None = Field(default=None, ge=0, le=86400)
     userName: str | None = Field(default=None, max_length=80)
 
     @field_validator("page")
