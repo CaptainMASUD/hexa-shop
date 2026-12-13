@@ -1,5 +1,7 @@
+import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -12,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
 
-_DISCOVERY_KEYWORDS = {
+_DISCOVERY_TERMS = (
     "recommend",
     "recommendation",
     "recommendations",
@@ -21,7 +23,6 @@ _DISCOVERY_KEYWORDS = {
     "buy",
     "purchase",
     "looking for",
-    "need",
     "wishlist",
     "product",
     "products",
@@ -40,7 +41,8 @@ _DISCOVERY_KEYWORDS = {
     "graphic",
     "vpn",
     "streaming",
-    "ai",
+    "ai tool",
+    "ai tools",
     "netflix",
     "canva",
     "chatgpt",
@@ -51,7 +53,19 @@ _DISCOVERY_KEYWORDS = {
     "price",
     "prices",
     "cost",
-}
+    "offer",
+    "offers",
+    "bundle",
+    "bundles",
+)
+
+# Match whole words/phrases only so e.g. "email", "fail", "paid", "explanation" do not false-trigger.
+_DISCOVERY_PATTERN = re.compile(
+    r"\b(?:" + "|".join(re.escape(term) for term in _DISCOVERY_TERMS) + r")\b",
+    re.IGNORECASE,
+)
+
+_TRIVIAL_GREETINGS = {"hi", "hello", "hey", "hii", "yo", "thanks", "thank you", "ok", "okay", "bye"}
 
 
 @router.post("/api/chat", response_model=ChatResponse)
@@ -63,7 +77,13 @@ async def chat(
     settings = request.app.state.settings
     limiter = request.app.state.rate_limiter
 
-    retry_after = limiter.check(build_rate_limit_key(request, authorization))
+    retry_after = limiter.check(
+        build_rate_limit_key(
+            request,
+            authorization,
+            trust_proxy_headers=settings.trust_proxy_headers,
+        )
+    )
     if retry_after is not None:
         raise HTTPException(
             status_code=429,
@@ -94,9 +114,25 @@ async def chat(
         context_parts.append(f"Current page: {payload.page}")
 
     recommended_products_list: list[dict[str, Any]] = []
+    hexa_api = request.app.state.hexa_api_service
 
-    # 1. Fetch authenticated account context if user is logged in
-    account_context = await request.app.state.hexa_api_service.fetch_account_context(authorization)
+    normalized_msg = re.sub(r"[^\w\s]", "", payload.message).strip().lower()
+    is_trivial_greeting = normalized_msg in _TRIVIAL_GREETINGS and not payload.cartProductIds and not payload.guestViewProductIds
+
+    # Fetch authenticated account context and catalog recommendations concurrently.
+    account_task = hexa_api.fetch_account_context(authorization)
+    if is_trivial_greeting:
+        account_context = await account_task
+        search_fetched = []
+    else:
+        recs_task = hexa_api.fetch_recommendations(
+            authorization=authorization,
+            search=payload.message[:200],
+            cart_product_ids=payload.cartProductIds,
+            guest_view_product_ids=payload.guestViewProductIds,
+        )
+        account_context, search_fetched = await asyncio.gather(account_task, recs_task)
+
     if account_context:
         context_parts.append(
             "Authenticated HEXA account context:\n"
@@ -107,16 +143,7 @@ async def chat(
             if isinstance(rec_data, list):
                 recommended_products_list = [p for p in rec_data if isinstance(p, dict)]
 
-    # 2. Perform real-time product search from HEXA catalog based on customer message
-    search_fetched = await request.app.state.hexa_api_service.fetch_recommendations(
-        authorization=authorization,
-        search=payload.message,
-        cart_product_ids=payload.cartProductIds,
-        guest_view_product_ids=payload.guestViewProductIds,
-    )
-
     if search_fetched:
-        # Merge search matches, avoiding duplicates
         existing_ids = {str(p.get("id") or p.get("_id")) for p in recommended_products_list}
         prioritized: list[dict[str, Any]] = []
         for p in search_fetched:
@@ -134,12 +161,21 @@ async def chat(
 
     runtime_context = "\n\n".join(context_parts) if context_parts else None
 
+    gemini_service = request.app.state.gemini_service
     try:
-        reply = await request.app.state.gemini_service.generate_reply(
-            payload.message,
-            payload.history,
-            runtime_context,
-        )
+        if hasattr(gemini_service, "generate_reply_with_meta"):
+            reply, used_model = await gemini_service.generate_reply_with_meta(
+                payload.message,
+                payload.history,
+                runtime_context,
+            )
+        else:
+            reply = await gemini_service.generate_reply(
+                payload.message,
+                payload.history,
+                runtime_context,
+            )
+            used_model = settings.gemini_model
     except GeminiConfigurationError:
         raise HTTPException(status_code=503, detail="AI assistant is not configured yet.") from None
     except GeminiProviderError as exc:
@@ -149,12 +185,10 @@ async def chat(
             detail="HEXA Assistant is temporarily unavailable. Please try again.",
         ) from None
 
-    # 3. Form structured product attachments based on reply references or discovery intent (max 4-5)
+    # Attach product cards only if reply explicitly mentions them or user asked a real discovery query.
     response_products: list[RecommendedProduct] = []
     lower_reply = reply.lower()
-    lower_query = payload.message.lower()
-
-    is_discovery_query = any(keyword in lower_query for keyword in _DISCOVERY_KEYWORDS)
+    is_discovery_query = bool(_DISCOVERY_PATTERN.search(payload.message))
 
     matched_products = [
         p
@@ -191,6 +225,6 @@ async def chat(
     return ChatResponse(
         success=True,
         message=reply,
-        model=settings.gemini_model,
+        model=used_model,
         products=response_products,
     )

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTicketAgentPayload } from '../src/services/aiSupportService.js';
+import { buildTicketAgentPayload, callHexaAiTicketAgent } from '../src/services/aiSupportService.js';
 
 test('buildTicketAgentPayload structures ticket, user, messages, and order appropriately', () => {
   const fakeTicket = {
@@ -72,4 +72,29 @@ test('buildTicketAgentPayload structures ticket, user, messages, and order appro
 
   assert.equal(payload.account_context.name, 'Rahim Uddin');
   assert.equal(payload.account_context.phone, '+8801711223344');
+});
+
+test('callHexaAiTicketAgent attaches X-Internal-Secret header when configured', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalSecret = process.env.AI_SERVICE_SECRET;
+  let capturedHeaders = null;
+
+  process.env.AI_SERVICE_SECRET = 'test-internal-secret';
+  globalThis.fetch = async (_url, options) => {
+    capturedHeaders = options.headers;
+    return new Response(JSON.stringify({ success: true, reply_to_user: 'ok' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  try {
+    const result = await callHexaAiTicketAgent({ ticket_id: '1' });
+    assert.equal(result.success, true);
+    assert.equal(capturedHeaders['X-Internal-Secret'], 'test-internal-secret');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.AI_SERVICE_SECRET;
+    else process.env.AI_SERVICE_SECRET = originalSecret;
+  }
 });

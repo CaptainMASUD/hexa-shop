@@ -15,6 +15,7 @@ import {
 import { sendChatMessage } from '../api/chatbot.api'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
+import BrandLogo from './BrandLogo'
 
 const INITIAL_GREETING = {
   id: 'init-greeting',
@@ -203,8 +204,8 @@ export default function HexaAssistant() {
           {/* Header */}
           <div className="flex items-center justify-between border-b border-gray-200 dark:border-white/10 bg-gradient-to-r from-purple-500/10 via-purple-500/5 to-indigo-500/10 dark:from-purple-950/40 dark:via-[#11101a] dark:to-indigo-950/30 px-4 py-3.5">
             <div className="flex items-center gap-2.5">
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-purple-500/30 bg-purple-500/15 text-purple-600 dark:text-purple-400 shadow-sm">
-                <HugeiconsIcon icon={AiChat02Icon} size={20} />
+              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-purple-500/30 bg-purple-500/10 p-1 shadow-sm">
+                <BrandLogo variant="icon" size="sm" />
               </div>
               <div>
                 <div className="flex items-center gap-1.5">

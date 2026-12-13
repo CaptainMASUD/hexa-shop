@@ -86,3 +86,94 @@ async def test_provider_exception_is_wrapped():
 
     with pytest.raises(GeminiProviderError):
         await service.generate_reply("Hello", [], None)
+
+
+@pytest.mark.asyncio
+async def test_generate_reply_with_meta_reports_fallback_model():
+    class FallbackModels:
+        def __init__(self):
+            self.calls = []
+
+        def generate_content(self, **kwargs):
+            self.calls.append(kwargs["model"])
+            if kwargs["model"] == "primary-bad":
+                raise RuntimeError("unavailable")
+            return FakeResponse("Recovered answer")
+
+    class FallbackClient:
+        def __init__(self):
+            self.models = FallbackModels()
+
+    service = GeminiService(make_settings(GEMINI_MODEL="primary-bad"), client=FallbackClient())
+    text, used_model = await service.generate_reply_with_meta("Hello", [], None)
+    assert text == "Recovered answer"
+    assert used_model == "gemini-3.6-flash"
+
+
+@pytest.mark.asyncio
+async def test_process_support_ticket_never_leaks_broken_json():
+    from app.schemas.support_agent import TicketAgentRequest, TicketMessage
+
+    broken_json = '{"can_handle": false, "reply_to_user": "Truncated output'
+    service = GeminiService(
+        make_settings(),
+        client=FakeClient(response=FakeResponse(broken_json)),
+    )
+
+    req = TicketAgentRequest(
+        ticket_id="t1",
+        ticket_number="HX-2001",
+        subject="Broken order",
+        messages=[TicketMessage(message="Please help")],
+    )
+    res = await service.process_support_ticket(req)
+    assert res.can_handle is False
+    assert "{" not in res.reply_to_user
+    assert "can_handle" not in res.reply_to_user
+    assert res.admin_report is not None
+    assert res.admin_report.needs_admin_action is True
+
+
+@pytest.mark.asyncio
+async def test_process_support_ticket_normalizes_enums_and_consecutive_roles():
+    from app.schemas.support_agent import TicketAgentRequest, TicketMessage
+
+    raw_json = """{
+      "can_handle": false,
+      "reply_to_user": "We escalated your issue.",
+      "suggested_status": "escalated",
+      "suggested_priority": "critical",
+      "admin_report": {
+        "needs_admin_action": true,
+        "issue_summary": "Login fails",
+        "recommended_action": "Reset credentials",
+        "escalation_reason": "Requires admin DB",
+        "sentiment": "angry",
+        "urgency": "medium"
+      }
+    }"""
+    fake_client = FakeClient(response=FakeResponse(raw_json))
+    service = GeminiService(make_settings(), client=fake_client)
+
+    req = TicketAgentRequest(
+        ticket_id="t2",
+        ticket_number="HX-2002",
+        subject="Login issue",
+        messages=[
+            TicketMessage(message="First message", isAdmin=False),
+            TicketMessage(message="Follow up message", isAdmin=False),
+            TicketMessage(message="Admin checked", isAdmin=True),
+        ],
+        order_info={"orderNumber": "HX-99", "password": "secret"},
+    )
+    res = await service.process_support_ticket(req)
+    assert res.suggested_status == "open"
+    assert res.suggested_priority == "urgent"
+    assert res.admin_report is not None
+    assert res.admin_report.sentiment == "frustrated"
+    assert res.admin_report.urgency == "normal"
+
+    prompt_sent = fake_client.models.calls[0]["contents"][0]["parts"][0]["text"]
+    assert "secret" not in prompt_sent
+    assert fake_client.models.calls[0]["contents"][-1]["role"] == "user"
+

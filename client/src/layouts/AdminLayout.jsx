@@ -9,7 +9,6 @@ import {
   CreditCardIcon,
   DashboardSpeed01Icon,
   Edit02Icon,
-  HexagonIcon,
   Image01Icon,
   Invoice01Icon,
   Layers01Icon,
@@ -30,6 +29,7 @@ import { useToast } from '../contexts/ToastContext'
 import { apiErrorMessage } from '../api/client'
 import Modal from '../components/Modal'
 import AvatarUploader from '../components/AvatarUploader'
+import BrandLogo from '../components/BrandLogo'
 
 const items = [
   ['Dashboard', '/admin', DashboardSpeed01Icon, true],
@@ -100,9 +100,8 @@ export default function AdminLayout() {
       <aside className="hexa-nav-surface border-b lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r flex flex-col overflow-hidden">
         {/* Brand Header */}
         <div className="flex h-16 shrink-0 items-center justify-between px-5 border-b border-[var(--hexa-border)]/50">
-          <Link to="/admin" className="flex items-center gap-2 font-bold text-[var(--hexa-text)]">
-            <HugeiconsIcon icon={HexagonIcon} size={24} className="text-purple-600 shrink-0" />
-            <span className="tracking-tight font-extrabold text-base">HEXA Admin</span>
+          <Link to="/admin" className="group flex items-center">
+            <BrandLogo variant="mark" size="sm" suffix="ADMIN" />
           </Link>
           <button
             onClick={toggleTheme}

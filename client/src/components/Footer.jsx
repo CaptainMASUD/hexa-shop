@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom'
-import { BsHexagonFill } from 'react-icons/bs'
+import BrandLogo from './BrandLogo'
 
 export default function Footer() {
   return (
     <footer className="mt-20 border-t border-[var(--hexa-border)] bg-[var(--hexa-bg-soft)]">
       <div className="hexa-container grid gap-10 py-12 md:grid-cols-4">
         <div className="md:col-span-2">
-          <div className="flex items-center gap-2 text-xl font-bold text-[var(--hexa-text)]"><BsHexagonFill className="text-purple-600" />HEXA</div>
+          <Link to="/" className="group inline-flex items-center">
+            <BrandLogo variant="mark" size="lg" />
+          </Link>
           <p className="mt-4 max-w-lg text-sm leading-6 text-[var(--hexa-muted)]">A secure digital marketplace for subscriptions, games, software, tools and future digital categories managed from one database-driven platform.</p>
         </div>
         <div>
@@ -26,7 +28,7 @@ export default function Footer() {
           </div>
         </div>
       </div>
-      <div className="border-t border-[var(--hexa-border)] py-5 text-center text-xs text-[var(--hexa-subtle)]">© {new Date().getFullYear()} HEXA Digital Marketplace. Secure digital fulfillment.</div>
+      <div className="border-t border-[var(--hexa-border)] py-5 text-center text-xs text-[var(--hexa-subtle)]">© {new Date().getFullYear()} HEXA Store Digital Marketplace. Secure digital fulfillment.</div>
     </footer>
   )
 }

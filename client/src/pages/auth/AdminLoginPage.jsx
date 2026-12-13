@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   ArrowRight01Icon,
-  HexagonIcon,
   LockPasswordIcon,
   ShieldCheckIcon,
   UserShield01Icon,
@@ -15,6 +14,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../contexts/ToastContext'
 import { apiErrorMessage } from '../../api/client'
 import usePageMeta from '../../hooks/usePageMeta'
+import BrandLogo from '../../components/BrandLogo'
 
 export default function AdminLoginPage() {
   const [form, setForm] = useState({ username: '', password: '' })
@@ -68,8 +68,8 @@ export default function AdminLoginPage() {
       <div className="w-full max-w-[420px]">
         {/* Header */}
         <div className="text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-purple-500/20 bg-purple-500/10 text-purple-500 shadow-lg shadow-purple-500/10">
-            <HugeiconsIcon icon={HexagonIcon} size={28} className="text-purple-600" />
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-purple-500/20 bg-purple-500/10 shadow-lg shadow-purple-500/10">
+            <BrandLogo variant="icon" size="lg" />
           </div>
           <h1 className="mt-4 text-2xl font-bold tracking-tight text-[var(--hexa-text)]">
             HEXA Admin Portal

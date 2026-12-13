@@ -170,3 +170,41 @@ def test_cors_allows_configured_frontend_origin():
 
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_chat_does_not_attach_products_on_email_or_fail_substrings():
+    gemini = FakeGeminiService(reply="Please check your spam folder for the verification link.")
+    sample_products = [
+        {"id": "p1", "name": "Netflix Premium", "slug": "netflix-premium", "price": 320, "url": "/product/netflix-premium"},
+    ]
+    app = create_app(
+        settings=make_settings(),
+        gemini_service=gemini,
+        hexa_api_service=FakeContextService(recommendations=sample_products),
+    )
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/chat",
+        json={"message": "Why did my email verification fail? Please explain."},
+    )
+    assert response.status_code == 200
+    assert response.json()["products"] == []
+
+
+def test_chat_reports_actual_fallback_model_when_supported():
+    class MetaGeminiService:
+        async def generate_reply_with_meta(self, message, history, runtime_context):
+            return "Fallback answer", "gemini-fallback-model"
+
+    app = create_app(
+        settings=make_settings(GEMINI_MODEL="primary-model"),
+        gemini_service=MetaGeminiService(),
+        hexa_api_service=FakeContextService(),
+    )
+    client = TestClient(app)
+
+    response = client.post("/api/chat", json={"message": "Hello"})
+    assert response.status_code == 200
+    assert response.json()["model"] == "gemini-fallback-model"
+

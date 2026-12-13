@@ -1,5 +1,7 @@
+from contextlib import asynccontextmanager
 import logging
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -21,14 +23,33 @@ def create_app(
     gemini_service=None,
     hexa_api_service=None,
     rate_limiter: InMemoryRateLimiter | None = None,
+    support_rate_limiter: InMemoryRateLimiter | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    uses_managed_http_client = hexa_api_service is None
+
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI):
+        managed_client: httpx.AsyncClient | None = None
+        if uses_managed_http_client:
+            managed_client = httpx.AsyncClient(
+                timeout=settings.hexa_api_timeout_seconds,
+                follow_redirects=False,
+                limits=httpx.Limits(max_connections=50, max_keepalive_connections=20),
+            )
+            app_instance.state.hexa_api_service = HexaApiService(settings, client=managed_client)
+        try:
+            yield
+        finally:
+            if managed_client is not None:
+                await managed_client.aclose()
 
     app = FastAPI(
         title="HEXA AI Chatbot Backend",
         version="1.0.0",
-        docs_url="/docs",
+        docs_url=None if settings.is_production else "/docs",
         redoc_url=None,
+        lifespan=lifespan,
     )
 
     app.add_middleware(
@@ -44,6 +65,10 @@ def create_app(
     app.state.hexa_api_service = hexa_api_service or HexaApiService(settings)
     app.state.rate_limiter = rate_limiter or InMemoryRateLimiter(
         limit=settings.requests_per_minute,
+        window_seconds=60,
+    )
+    app.state.support_rate_limiter = support_rate_limiter or InMemoryRateLimiter(
+        limit=settings.support_requests_per_minute,
         window_seconds=60,
     )
 

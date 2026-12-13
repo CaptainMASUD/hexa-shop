@@ -2,18 +2,26 @@ import SupportTicket from '../models/SupportTicket.js';
 import { notifyUser, notifyAdmins } from './notificationService.js';
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+const AI_SERVICE_SECRET = process.env.AI_SERVICE_SECRET || process.env.INTERNAL_API_SECRET || '';
 
 /**
  * Low-level HTTP call to the hexa-ai support ticket agent endpoint
  */
 export const callHexaAiTicketAgent = async (payload) => {
-  const url = `${AI_SERVICE_URL.replace(/\/$/, '')}/api/support/ticket-agent`;
+  const baseUrl = process.env.AI_SERVICE_URL || AI_SERVICE_URL;
+  const secret = process.env.AI_SERVICE_SECRET || process.env.INTERNAL_API_SECRET || AI_SERVICE_SECRET;
+  const url = `${baseUrl.replace(/\/$/, '')}/api/support/ticket-agent`;
   try {
+    const headers = {
+      'Content-Type': 'application/json',
+    };
+    if (secret) {
+      headers['X-Internal-Secret'] = secret;
+    }
+
     const res = await fetch(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(35000), // 35s timeout
     });

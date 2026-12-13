@@ -28,10 +28,12 @@ class FakeSupportGeminiService:
 
 def make_settings(**overrides):
     values = {
+        "APP_ENV": "development",
         "GEMINI_API_KEY": "test-key",
         "GEMINI_MODEL": "gemini-test",
         "CLIENT_URL": "http://localhost:5173",
         "HEXA_API_URL": "http://localhost:4000",
+        "INTERNAL_API_SECRET": "",
     }
     values.update(overrides)
     return Settings(**values)
@@ -109,3 +111,61 @@ def test_support_agent_escalates_to_admin_with_report():
     assert data["admin_report"]["needs_admin_action"] is True
     assert "Reissue 1 Month Netflix" in data["admin_report"]["recommended_action"]
     assert data["suggested_priority"] == "high"
+
+
+def test_support_agent_enforces_internal_secret_when_configured():
+    fake_gemini = FakeSupportGeminiService()
+    app = create_app(
+        settings=make_settings(INTERNAL_API_SECRET="super-secret-value"),
+        gemini_service=fake_gemini,
+    )
+    client = TestClient(app)
+
+    payload = {
+        "ticket_id": "t1",
+        "ticket_number": "HX-1001",
+        "subject": "Test",
+        "messages": [{"sender": "user", "message": "Help"}],
+    }
+
+    assert client.post("/api/support/ticket-agent", json=payload).status_code == 403
+    assert client.post(
+        "/api/support/ticket-agent",
+        json=payload,
+        headers={"X-Internal-Secret": "wrong-secret"},
+    ).status_code == 403
+
+    ok_res = client.post(
+        "/api/support/ticket-agent",
+        json=payload,
+        headers={"X-Internal-Secret": "super-secret-value"},
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["success"] is True
+
+
+def test_support_agent_fails_closed_in_production_without_secret():
+    app = create_app(
+        settings=make_settings(APP_ENV="production", INTERNAL_API_SECRET=""),
+        gemini_service=FakeSupportGeminiService(),
+    )
+    client = TestClient(app)
+    res = client.post(
+        "/api/support/ticket-agent",
+        json={"ticket_id": "t1", "ticket_number": "HX-1001", "subject": "Test"},
+    )
+    assert res.status_code == 503
+
+
+def test_support_agent_rate_limit_enforced():
+    app = create_app(
+        settings=make_settings(SUPPORT_REQUESTS_PER_MINUTE=1),
+        gemini_service=FakeSupportGeminiService(),
+    )
+    client = TestClient(app)
+    payload = {"ticket_id": "t1", "ticket_number": "HX-1001", "subject": "Test"}
+
+    assert client.post("/api/support/ticket-agent", json=payload).status_code == 200
+    limited = client.post("/api/support/ticket-agent", json=payload)
+    assert limited.status_code == 429
+

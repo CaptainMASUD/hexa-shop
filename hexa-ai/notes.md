@@ -2,8 +2,12 @@
 cd hexa-ai
 .\.venv\Scripts\activate
 pip install -r requirements.txt
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+python run.py
 
-# Option 2: Running from root directory
-.\hexa-ai\.venv\Scripts\activate
-python -m uvicorn app.main:app --app-dir hexa-ai --reload --host 0.0.0.0 --port 8000
+# Option 2: Running from project root without leaving root
+.\hexa-ai\.venv\Scripts\python.exe hexa-ai\run.py
+
+# Production (multiple workers, no reload)
+# Set APP_ENV=production, APP_RELOAD=false, TRUST_PROXY_HEADERS=true (if behind Nginx/Cloudflare),
+# and matching INTERNAL_API_SECRET <-> server AI_SERVICE_SECRET
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2

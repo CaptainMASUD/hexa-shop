@@ -7,8 +7,5 @@ ENV/
 __pycache__/
 *.py[cod]
 
-# Local directory junction for root uvicorn runs
-app
-
 # Logs & temp
 *.log

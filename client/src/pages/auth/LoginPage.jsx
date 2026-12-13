@@ -23,6 +23,7 @@ import { useToast } from '../../contexts/ToastContext'
 import { apiErrorMessage } from '../../api/client'
 import { resendVerificationApi } from '../../api/auth.api'
 import BotShield from '../../components/BotShield'
+import BrandLogo from '../../components/BrandLogo'
 
 /* ========================================================================== */
 /* Login Page                                                                 */
@@ -478,24 +479,9 @@ export function AuthShell({
           >
             <Link
               to="/"
-              className="
-                inline-flex
-                items-center
-                gap-2.5
-              "
+              className="group inline-flex items-center"
             >
-              <HexaLogo />
-
-              <span
-                className="
-                  text-[21px]
-                  font-black
-                  tracking-[-0.035em]
-                  text-[var(--hexa-text)]
-                "
-              >
-                HEXA
-              </span>
+              <BrandLogo variant="mark" size="md" />
             </Link>
 
             <h1
@@ -614,30 +600,6 @@ function Field({
         {children}
       </div>
     </label>
-  )
-}
-
-/* ========================================================================== */
-/* HEXA Logo                                                                  */
-/* ========================================================================== */
-
-function HexaLogo() {
-  return (
-    <span
-      className="
-        block
-
-        h-8
-        w-8
-        shrink-0
-
-        bg-purple-600
-      "
-      style={{
-        clipPath:
-          'polygon(25% 6.7%, 75% 6.7%, 100% 50%, 75% 93.3%, 25% 93.3%, 0% 50%)',
-      }}
-    />
   )
 }
 

@@ -41,6 +41,7 @@ import { useCart } from '../contexts/CartContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useTheme } from '../contexts/ThemeContext'
 import { useCurrency } from '../contexts/CurrencyContext'
+import BrandLogo from './BrandLogo'
 
 export default function Header() {
   const [categories, setCategories] = useState([])
@@ -446,46 +447,9 @@ export default function Header() {
             setProfileOpen(false)
             setMobileOpen(false)
           }}
-          className="
-            group
-            flex
-            shrink-0
-            items-center
-            gap-2.5
-            text-[21px]
-            font-black
-            tracking-[-0.035em]
-            text-[var(--hexa-text)]
-          "
+          className="group flex shrink-0 items-center"
         >
-          <span
-            className="
-              block
-              h-8
-              w-8
-              shrink-0
-              transform-gpu
-              bg-purple-600
-              will-change-transform
-
-              transition-transform
-              duration-150
-              ease-out
-
-              group-hover:scale-[1.035]
-              group-hover:rotate-[1.5deg]
-
-              group-active:scale-[0.97]
-            "
-            style={{
-              clipPath:
-                'polygon(25% 6.7%, 75% 6.7%, 100% 50%, 75% 93.3%, 25% 93.3%, 0% 50%)',
-            }}
-          />
-
-          <span>
-            HEXA
-          </span>
+          <BrandLogo variant="mark" size="md" />
         </Link>
 
         {/* ============================================================ */}

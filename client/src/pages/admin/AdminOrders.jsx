@@ -24,6 +24,7 @@ import Modal from '../../components/Modal'
 import StatusBadge from '../../components/StatusBadge'
 import DeliveryDetailsViewer from '../../components/DeliveryDetailsViewer'
 import AdminCursorPagination from '../../components/AdminCursorPagination'
+import BrandLogo from '../../components/BrandLogo'
 
 const defaultDeliveryState = {
   orderItemId: '',
@@ -1677,10 +1678,13 @@ export default function AdminOrders() {
             <div id="printable-invoice" className="p-6 bg-white text-gray-900 rounded-xl space-y-6 shadow-sm border border-gray-200">
               {/* Header */}
               <div className="flex justify-between items-start border-b border-gray-200 pb-5">
-                <div>
-                  <h2 className="text-2xl font-black tracking-tight text-gray-900">HEXA SHOP</h2>
-                  <p className="text-xs text-gray-500 font-medium">Digital Gaming & Premium Software Store</p>
-                  <p className="text-xs text-gray-400 mt-1">support@hexashop.com · www.hexashop.com</p>
+                <div className="flex items-center gap-3">
+                  <BrandLogo variant="icon" size="lg" />
+                  <div>
+                    <h2 className="text-2xl font-black tracking-tight text-gray-900">HEXA STORE</h2>
+                    <p className="text-xs text-gray-500 font-medium">Digital Gaming & Premium Software Store</p>
+                    <p className="text-xs text-gray-400 mt-0.5">support@hexashop.com · www.hexashop.com</p>
+                  </div>
                 </div>
                 <div className="text-right">
                   <h3 className="text-lg font-bold text-gray-800">INVOICE</h3>

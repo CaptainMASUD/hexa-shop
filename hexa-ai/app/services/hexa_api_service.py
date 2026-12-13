@@ -56,13 +56,29 @@ def sanitize_context(value: Any) -> Any:
 
 
 class HexaApiService:
-    """Optional bridge to one sanitized, authenticated endpoint on the MERN API."""
+    """Optional bridge to sanitized endpoints on the MERN API."""
 
     MAX_CONTEXT_BYTES = 8192
 
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
         self._client = client
+
+    async def _get(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        params: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        if self._client is not None:
+            return await self._client.get(url, headers=headers, params=params)
+
+        async with httpx.AsyncClient(
+            timeout=self.settings.hexa_api_timeout_seconds,
+            follow_redirects=False,
+        ) as client:
+            return await client.get(url, headers=headers, params=params)
 
     async def fetch_account_context(self, authorization: str | None) -> dict[str, Any] | None:
         path = self.settings.hexa_account_context_path.strip()
@@ -76,15 +92,7 @@ class HexaApiService:
         headers = {"Authorization": authorization}
 
         try:
-            if self._client is not None:
-                response = await self._client.get(url, headers=headers)
-            else:
-                async with httpx.AsyncClient(
-                    timeout=self.settings.hexa_api_timeout_seconds,
-                    follow_redirects=False,
-                ) as client:
-                    response = await client.get(url, headers=headers)
-
+            response = await self._get(url, headers=headers)
             if response.status_code in {401, 403}:
                 return None
             response.raise_for_status()
@@ -124,22 +132,14 @@ class HexaApiService:
         if current_product_id:
             params["currentProductId"] = current_product_id
         if search:
-            params["search"] = search
+            params["search"] = search[:200]
         if cart_product_ids:
             params["cartProductIds"] = ",".join(cart_product_ids)
         if guest_view_product_ids:
             params["guestViewProductIds"] = ",".join(guest_view_product_ids)
 
         try:
-            if self._client is not None:
-                response = await self._client.get(url, headers=headers, params=params)
-            else:
-                async with httpx.AsyncClient(
-                    timeout=self.settings.hexa_api_timeout_seconds,
-                    follow_redirects=False,
-                ) as client:
-                    response = await client.get(url, headers=headers, params=params)
-
+            response = await self._get(url, headers=headers, params=params)
             if response.status_code == 200:
                 payload = response.json()
                 data = payload.get("data")
@@ -149,4 +149,3 @@ class HexaApiService:
             logger.warning("Unable to fetch recommendations from MERN: %s", type(exc).__name__)
 
         return []
-
