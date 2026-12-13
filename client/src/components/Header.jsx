@@ -1323,7 +1323,7 @@ export default function Header() {
       </header>
 
       {/* ================================================================ */}
-      {/* Mobile Left-to-Right Solid Slide-Over Navigation Drawer          */}
+      {/* Mobile Right-Side Solid Slide-Over Navigation Drawer             */}
       {/* ================================================================ */}
 
       <div
@@ -1355,14 +1355,14 @@ export default function Header() {
         className={`
           fixed
           inset-y-0
-          left-0
+          right-0
           z-[120]
           flex
           h-[100dvh]
           w-[82vw]
           max-w-[320px]
           flex-col
-          border-r
+          border-l
           border-[var(--hexa-border)]
           text-[var(--hexa-text)]
           shadow-2xl
@@ -1374,7 +1374,7 @@ export default function Header() {
           ${
             mobileOpen
               ? 'translate-x-0'
-              : '-translate-x-full pointer-events-none'
+              : 'translate-x-full pointer-events-none'
           }
         `}
       >
