@@ -44,6 +44,18 @@ app.use(mongoSanitize({ replaceWith: '_' }));
 app.use(hpp());
 app.use(compression());
 
+// Warn on slow API requests in logs so production bottlenecks surface immediately
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  res.on('finish', () => {
+    const durationMs = Date.now() - startedAt;
+    if (durationMs >= 600) {
+      console.warn(`[SlowRequest] ${req.method} ${req.originalUrl} -> ${res.statusCode} (${durationMs}ms)`);
+    }
+  });
+  next();
+});
+
 // Auto-connect database in serverless & container environments
 app.use(async (_req, _res, next) => {
   try {

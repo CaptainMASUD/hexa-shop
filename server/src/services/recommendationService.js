@@ -4,8 +4,17 @@ import Order from '../models/Order.js';
 import Subscription from '../models/Subscription.js';
 import ProductInteraction from '../models/ProductInteraction.js';
 import Category from '../models/Category.js';
+import serverCache from '../utils/cache.js';
 
 const RECOMMENDATION_FIELDS = 'name slug brand tags thumbnail galleryImages regularPrice salePrice currency productType popular featured ratingAverage reviewCount stock allowUnlimitedStock lowStockThreshold variants category soldQuantity createdAt';
+
+const IN_STOCK_QUERY = {
+  $or: [
+    { allowUnlimitedStock: true },
+    { stock: { $gt: 0 } },
+    { variants: { $elemMatch: { active: true, $or: [{ unlimitedStock: true }, { stock: { $gt: 0 } }] } } },
+  ],
+};
 
 /**
  * Deterministic recommendation and product search scoring engine based on real user behavior & active product catalog.
@@ -118,8 +127,8 @@ export async function getRecommendationsForUser(userId = null, options = {}) {
     }
   }
 
-  // 6. Query Candidate Active Products
-  const query = { status: 'active' };
+  // 6. Query Candidate Active In-Stock Products
+  const query = { status: 'active', ...IN_STOCK_QUERY };
   if (options.category) {
     const catDoc = await Category.findOne({
       $or: [{ slug: options.category }, { _id: options.category }],
@@ -251,7 +260,18 @@ export async function getRecommendationsForUser(userId = null, options = {}) {
  * Fallback recommendations for anonymous / guest visitors with keyword search awareness.
  */
 async function getAnonymousRecommendations(options = {}, limit = 5, excludeIds = new Set(), searchKeywords = []) {
-  const query = { status: 'active' };
+  const guestViews = options.guestViewProductIds || [];
+  const cartIds = options.cartProductIds || [];
+  const cacheableAnon = !excludeIds.size && !guestViews.length && !cartIds.length;
+  const cacheKey = cacheableAnon
+    ? `recs:anon:${limit}:${options.category || ''}:${searchKeywords.join(',')}`
+    : null;
+  if (cacheKey) {
+    const cached = serverCache.get(cacheKey);
+    if (cached) return cached;
+  }
+
+  const query = { status: 'active', ...IN_STOCK_QUERY };
 
   if (options.category) {
     const catDoc = await Category.findOne({
@@ -260,7 +280,6 @@ async function getAnonymousRecommendations(options = {}, limit = 5, excludeIds =
     if (catDoc) query.category = catDoc._id;
   }
 
-  const guestViews = options.guestViewProductIds || [];
   let preferredCatIds = [];
   if (guestViews.length > 0) {
     preferredCatIds = await Product.distinct('category', {
@@ -325,7 +344,9 @@ async function getAnonymousRecommendations(options = {}, limit = 5, excludeIds =
 
   scored.sort((a, b) => b.score - a.score);
 
-  return scored.slice(0, limit).map(({ product, reason }) => formatProductRecommendation(product, reason));
+  const formatted = scored.slice(0, limit).map(({ product, reason }) => formatProductRecommendation(product, reason));
+  if (cacheKey) serverCache.set(cacheKey, formatted, 60, ['products']);
+  return formatted;
 }
 
 /**

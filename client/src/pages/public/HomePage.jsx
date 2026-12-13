@@ -38,6 +38,7 @@ import fallbackHero from '../../images/mlbb.jpg'
 import usePageMeta from '../../hooks/usePageMeta'
 import { useAuth } from '../../contexts/AuthContext'
 import { useCurrency } from '../../contexts/CurrencyContext'
+import { optimizeImageUrl } from '../../utils/optimizeImage'
 
 const EASE = [0.22, 1, 0.36, 1]
 
@@ -333,7 +334,7 @@ function HeroSection({
      className="absolute inset-0"
     >
      <img
-      src={banner?.image?.url || fallbackHero}
+      src={banner?.image?.url ? optimizeImageUrl(banner.image.url, 1400) : fallbackHero}
       alt={banner?.title || 'HEXA digital marketplace'}
       className="h-full w-full object-cover object-center"
       loading="eager"
@@ -469,7 +470,7 @@ function CategorySection({ categories, reduceMotion }) {
        {category.image?.url ? (
         <>
          <img
-          src={category.image.url}
+          src={optimizeImageUrl(category.image.url, 400)}
           alt={category.name}
           loading="lazy"
           decoding="async"
@@ -538,7 +539,7 @@ function CampaignSection({ banners, reduceMotion }) {
       >
        {banner.image?.url && (
         <img
-         src={banner.image.url}
+         src={optimizeImageUrl(banner.image.url, 1200)}
          alt={banner.title || 'Featured campaign'}
          loading="lazy"
          decoding="async"
@@ -601,7 +602,7 @@ function SpotlightSection({ products, reduceMotion }) {
        className="group relative block min-h-60 overflow-hidden rounded-[20px] border border-[var(--hexa-border)] transition-[border-color] duration-200 hover:border-purple-500/30"
       >
        <img
-        src={product.bannerImage.url}
+        src={optimizeImageUrl(product.bannerImage.url, 800)}
         alt={`${product.name} campaign`}
         loading="lazy"
         decoding="async"
@@ -679,7 +680,7 @@ function BundleSection({ bundles, format, reduceMotion }) {
          <div className="aspect-[16/9] overflow-hidden bg-purple-500/[0.05]">
           {bundle.image?.url ? (
            <img
-            src={bundle.image.url}
+            src={optimizeImageUrl(bundle.image.url, 600)}
             alt={bundle.name}
             loading="lazy"
             decoding="async"
@@ -765,7 +766,7 @@ function PromotionSection({ promotions, reduceMotion }) {
        {promotion.image?.url && (
         <>
          <img
-          src={promotion.image.url}
+          src={optimizeImageUrl(promotion.image.url, 600)}
           alt={
            promotion.headline ||
            promotion.name ||

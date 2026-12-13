@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import Product from '../models/Product.js';
+import Product, { computeEffectivePrice } from '../models/Product.js';
 import Category from '../models/Category.js';
 import Order from '../models/Order.js';
 import ProductInteraction from '../models/ProductInteraction.js';
@@ -64,43 +64,36 @@ const sortMap = {
   newest: { createdAt: -1 },
   order: { sortOrder: 1, createdAt: -1 },
   popular: { soldQuantity: -1, createdAt: -1 },
-  price_asc: { salePrice: 1, regularPrice: 1 },
-  price_desc: { salePrice: -1, regularPrice: -1 },
-  discount: { salePrice: 1, regularPrice: -1 },
+  price_asc: { effectivePrice: 1, createdAt: -1 },
+  price_desc: { effectivePrice: -1, createdAt: -1 },
+  discount: { effectivePrice: 1, regularPrice: -1 },
 };
 
-const effectivePriceExpression = {
-  $let: {
-    vars: {
-      activeVariants: {
-        $filter: { input: { $ifNull: ['$variants', []] }, as: 'variant', cond: { $eq: ['$$variant.active', true] } },
-      },
-    },
-    in: {
-      $cond: [
-        { $gt: [{ $size: '$$activeVariants' }, 0] },
-        {
-          $min: {
-            $map: {
-              input: '$$activeVariants', as: 'variant',
-              in: {
-                $cond: [
-                  { $and: [{ $gt: ['$$variant.salePrice', 0] }, { $lt: ['$$variant.salePrice', '$$variant.regularPrice'] }] },
-                  '$$variant.salePrice', '$$variant.regularPrice',
-                ],
-              },
+let effectivePriceBackfillPromise = null;
+export const ensureEffectivePricesBackfilled = async () => {
+  if (serverCache.get('products:effective_price_ready')) return;
+  if (!effectivePriceBackfillPromise) {
+    effectivePriceBackfillPromise = (async () => {
+      const missing = await Product.find({ effectivePrice: { $exists: false } })
+        .select('regularPrice salePrice variants.regularPrice variants.salePrice variants.active')
+        .lean();
+      if (missing.length) {
+        await Product.bulkWrite(
+          missing.map((doc) => ({
+            updateOne: {
+              filter: { _id: doc._id },
+              update: { $set: { effectivePrice: computeEffectivePrice(doc) } },
             },
-          },
-        },
-        {
-          $cond: [
-            { $and: [{ $gt: ['$salePrice', 0] }, { $lt: ['$salePrice', '$regularPrice'] }] },
-            '$salePrice', '$regularPrice',
-          ],
-        },
-      ],
-    },
-  },
+          })),
+          { ordered: false },
+        );
+      }
+      serverCache.set('products:effective_price_ready', true, 3600, ['products']);
+    })().finally(() => {
+      effectivePriceBackfillPromise = null;
+    });
+  }
+  await effectivePriceBackfillPromise;
 };
 
 const addStockStatus = (product) => {
@@ -122,31 +115,47 @@ const addStockStatus = (product) => {
   return product;
 };
 
+const buildListCacheKey = (query = {}) => {
+  const normalized = Object.entries(query)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `products:list:${JSON.stringify(normalized)}`;
+};
+
 const list = (adminMode = false) => asyncHandler(async (req, res) => {
   const { page, limit: limitParam, sort, minPrice, maxPrice, cursor, direction } = req.query;
+  const cacheKey = !adminMode ? buildListCacheKey(req.query) : null;
+  if (cacheKey) {
+    const cached = serverCache.get(cacheKey);
+    if (cached) return success(res, cached);
+  }
+
   const filter = await buildProductQuery(req.query, adminMode);
   const limit = Math.min(100, Math.max(1, Number(limitParam || 20)));
   const needsComputedPrice = minPrice !== undefined || maxPrice !== undefined || sort === 'price_asc' || sort === 'price_desc';
 
   if (needsComputedPrice) {
+    await ensureEffectivePricesBackfilled();
     const priceMatch = {};
     if (minPrice !== undefined) priceMatch.$gte = Number(minPrice);
     if (maxPrice !== undefined) priceMatch.$lte = Number(maxPrice);
+    if (Object.keys(priceMatch).length) filter.effectivePrice = priceMatch;
+
     const currentPage = Math.max(1, Number(page || 1));
-    const pipeline = [
-      { $match: filter },
-      { $addFields: { _effectivePrice: effectivePriceExpression } },
-      ...(Object.keys(priceMatch).length ? [{ $match: { _effectivePrice: priceMatch } }] : []),
-      { $sort: sort === 'price_asc' ? { _effectivePrice: 1, createdAt: -1 } : sort === 'price_desc' ? { _effectivePrice: -1, createdAt: -1 } : (sortMap[sort] || sortMap.newest) },
-      ...(!adminMode ? [{ $project: { description: 0, faqs: 0, guide: 0, details: 0, fulfillmentConfig: 0, seo: 0, searchKeywords: 0 } }] : []),
-      { $facet: { data: [{ $skip: (currentPage - 1) * limit }, { $limit: limit }], meta: [{ $count: 'total' }] } },
-    ];
-    const [result] = await Product.aggregate(pipeline);
-    const data = result?.data || [];
-    await Product.populate(data, { path: 'category', select: 'name slug image' });
-    data.forEach((product) => { delete product._effectivePrice; addStockStatus(product); });
-    const total = result?.meta?.[0]?.total || 0;
-    return success(res, { data, meta: { page: currentPage, limit, total, pages: Math.ceil(total / limit) } });
+    const [data, total] = await Promise.all([
+      Product.find(filter)
+        .select(adminMode ? undefined : PRODUCT_CARD_FIELDS)
+        .populate('category', 'name slug image')
+        .sort(sortMap[sort] || sortMap.newest)
+        .skip((currentPage - 1) * limit)
+        .limit(limit)
+        .lean({ virtuals: true }),
+      Product.countDocuments(filter),
+    ]);
+    data.forEach(addStockStatus);
+    const payload = { data, meta: { page: currentPage, limit, total, pages: Math.ceil(total / limit) } };
+    if (cacheKey) serverCache.set(cacheKey, payload, 60, ['products']);
+    return success(res, payload);
   }
 
   if (!adminMode && !cursor && !page) {
@@ -157,7 +166,9 @@ const list = (adminMode = false) => asyncHandler(async (req, res) => {
       .limit(limit)
       .lean({ virtuals: true });
     data.forEach(addStockStatus);
-    return success(res, { data, meta: { limit, count: data.length } });
+    const payload = { data, meta: { limit, count: data.length } };
+    if (cacheKey) serverCache.set(cacheKey, payload, 60, ['products']);
+    return success(res, payload);
   }
 
   if (cursor || adminMode || !page) {
@@ -171,6 +182,7 @@ const list = (adminMode = false) => asyncHandler(async (req, res) => {
       includeTotal: adminMode || Boolean(req.query.includeTotal),
     });
     result.data.forEach(addStockStatus);
+    if (cacheKey) serverCache.set(cacheKey, result, 60, ['products']);
     return success(res, result);
   }
 
@@ -186,7 +198,9 @@ const list = (adminMode = false) => asyncHandler(async (req, res) => {
     Product.countDocuments(filter),
   ]);
   data.forEach(addStockStatus);
-  return success(res, { data, meta: { page: currentPage, limit, total, pages: Math.ceil(total / limit) } });
+  const payload = { data, meta: { page: currentPage, limit, total, pages: Math.ceil(total / limit) } };
+  if (cacheKey) serverCache.set(cacheKey, payload, 60, ['products']);
+  return success(res, payload);
 });
 
 export const listProducts = list(false);

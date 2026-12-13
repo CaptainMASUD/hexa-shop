@@ -14,6 +14,7 @@ import { useCart } from '../contexts/CartContext'
 import { useToast } from '../contexts/ToastContext'
 import { useCurrency } from '../contexts/CurrencyContext'
 import { useWishlist } from '../contexts/WishlistContext'
+import { optimizeImageUrl } from '../utils/optimizeImage'
 
 /* ========================================================================== */
 /* Helpers                                                                    */
@@ -232,9 +233,7 @@ export default function ProductCard({
       >
         {product.thumbnail?.url ? (
           <img
-            src={
-              product.thumbnail.url
-            }
+            src={optimizeImageUrl(product.thumbnail.url, 500)}
             alt={
               product.thumbnail
                 .alt ||

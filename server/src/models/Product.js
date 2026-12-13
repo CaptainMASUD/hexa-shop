@@ -87,6 +87,7 @@ const productSchema = new mongoose.Schema({
   subcategory: { type: String, default: '', trim: true },
   regularPrice: { type: Number, min: 0, default: 0 },
   salePrice: { type: Number, min: 0, default: 0 },
+  effectivePrice: { type: Number, min: 0, default: 0, index: true },
   purchasePrice: { type: Number, min: 0, default: 0 },
   costPrice: { type: Number, min: 0, default: 0 },
   currency: { type: String, default: 'BDT', uppercase: true },
@@ -158,6 +159,22 @@ productSchema.virtual('stockStatus').get(function stockStatus() {
   return 'in_stock';
 });
 
+export const computeEffectivePrice = (doc) => {
+  const activeVariants = (doc?.variants || []).filter((v) => v && v.active !== false);
+  if (activeVariants.length > 0) {
+    return Math.min(
+      ...activeVariants.map((v) => {
+        const reg = Number(v.regularPrice || 0);
+        const sale = Number(v.salePrice || 0);
+        return sale > 0 && sale < reg ? sale : reg;
+      }),
+    );
+  }
+  const reg = Number(doc?.regularPrice || 0);
+  const sale = Number(doc?.salePrice || 0);
+  return sale > 0 && sale < reg ? sale : reg;
+};
+
 productSchema.pre('validate', function syncPrices() {
   if (this.purchasePrice && !this.costPrice) {
     this.costPrice = this.purchasePrice;
@@ -173,11 +190,13 @@ productSchema.pre('validate', function syncPrices() {
       }
     }
   }
+  this.effectivePrice = computeEffectivePrice(this);
 });
 
 productSchema.set('toJSON', { virtuals: true });
 productSchema.index({ createdAt: -1, _id: -1 });
 productSchema.index({ status: 1, _id: -1 });
+productSchema.index({ status: 1, effectivePrice: 1, createdAt: -1 });
 productSchema.index({ status: 1, sortOrder: 1, createdAt: -1 });
 productSchema.index({ status: 1, soldQuantity: -1, createdAt: -1 });
 productSchema.index({ status: 1, name: 1 });
