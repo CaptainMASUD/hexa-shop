@@ -369,7 +369,7 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
  const layers = frame.previous ? [frame.previous, current] : [current]
 
  return (
-  <section className="mx-auto w-full max-w-[1920px] px-3 pt-4 sm:px-5 sm:pt-6 lg:px-8 2xl:px-10" aria-label="Featured campaigns">
+  <section className="mx-auto w-full max-w-[1920px] px-3 pt-3 sm:px-5 sm:pt-6 lg:px-8 2xl:px-10" aria-label="Featured campaigns">
    <div
     ref={heroRef}
     role="region"
@@ -390,7 +390,7 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
       changeSlide(event.key === 'ArrowLeft' ? -1 : 1)
      }
     }}
-    className={`relative isolate touch-pan-y select-none overflow-hidden bg-[#0c0b10] [--hero-radius:22px] sm:[--hero-radius:26px] ${hasSlides ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
+    className={`relative isolate aspect-[16/9] min-h-[180px] touch-pan-y select-none overflow-hidden bg-[#0c0b10] [--hero-radius:16px] sm:aspect-auto sm:min-h-0 sm:[--hero-radius:26px] ${hasSlides ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
     style={{ borderRadius: 'var(--hero-radius)', clipPath: 'inset(0 round var(--hero-radius))', WebkitClipPath: 'inset(0 round var(--hero-radius))' }}
    >
     {layers.map((layer) => {
@@ -416,7 +416,7 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
         animate={{ scale: !reduceMotion && canHover && hovered ? 1.025 : 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.45, ease: EASE }}
         onError={(event) => { if (event.currentTarget.getAttribute('src') !== fallbackHero) event.currentTarget.src = fallbackHero }}
-        className="absolute inset-0 block h-full w-full origin-center object-cover object-[62%_center] sm:object-center"
+        className="absolute inset-0 block h-full w-full origin-center object-cover object-center"
        />
       </motion.div>
      )
@@ -428,10 +428,10 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
      initial={false}
      animate={{ opacity: showContent ? 1 : 0 }}
      transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE }}
-     className="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(0deg,rgba(8,7,12,.76)_0%,rgba(8,7,12,.32)_40%,transparent_82%)] sm:bg-[linear-gradient(90deg,rgba(8,7,12,.65)_0%,rgba(8,7,12,.44)_23%,rgba(8,7,12,.14)_48%,transparent_72%)]"
+     className="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(0deg,rgba(8,7,12,.72)_0%,rgba(8,7,12,.25)_42%,transparent_78%)] sm:bg-[linear-gradient(90deg,rgba(8,7,12,.65)_0%,rgba(8,7,12,.44)_23%,rgba(8,7,12,.14)_48%,transparent_72%)]"
     />
 
-    <div className="pointer-events-none relative z-10 flex min-h-[360px] items-end px-5 pb-[76px] pt-24 sm:min-h-[340px] sm:items-center sm:px-9 sm:pb-16 sm:pt-12 lg:min-h-[380px] lg:px-12 xl:min-h-[410px] xl:px-14">
+    <div className={`pointer-events-none absolute inset-0 z-10 flex items-end px-3.5 pt-3 sm:relative sm:min-h-[340px] sm:items-center sm:px-9 sm:pb-16 sm:pt-12 lg:min-h-[380px] lg:px-12 xl:min-h-[410px] xl:px-14 ${hasSlides ? 'pb-11' : 'pb-4'}`}>
      <motion.div
       key={`content-${current.revision}`}
       role="group"
@@ -445,30 +445,30 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
        animate={{ opacity: showContent ? 1 : 0, y: reduceMotion || showContent ? 0 : 14 }}
        transition={{ duration: reduceMotion ? 0 : showContent ? 0.24 : 0.16, ease: EASE }}
       >
-       <h1 className="text-[clamp(1.9rem,4.2vw,3.4rem)] font-semibold leading-[1.08] tracking-[-0.045em] text-white [text-wrap:balance] [text-shadow:0_2px_16px_rgba(0,0,0,.55)]">{title}</h1>
-       {subtitle && <p className="mt-3 line-clamp-2 max-w-[390px] text-[13px] leading-relaxed text-white/90 [text-shadow:0_1px_8px_rgba(0,0,0,.65)] sm:text-sm lg:text-[15px]">{subtitle}</p>}
+       <h1 className="line-clamp-2 text-[clamp(1.15rem,5vw,1.6rem)] font-semibold leading-[1.12] sm:line-clamp-none sm:text-[clamp(1.9rem,4.2vw,3.4rem)] sm:leading-[1.08] tracking-[-0.045em] text-white [text-wrap:balance] [text-shadow:0_2px_16px_rgba(0,0,0,.55)]">{title}</h1>
+       {subtitle && <p className="mt-3 hidden max-w-[390px] text-[13px] sm:line-clamp-2 leading-relaxed text-white/90 [text-shadow:0_1px_8px_rgba(0,0,0,.65)] sm:text-sm lg:text-[15px]">{subtitle}</p>}
       </motion.div>
       <motion.div
        initial={{ opacity: 0, y: reduceMotion ? 0 : 20 }}
        animate={{ opacity: showContent ? 1 : 0, y: reduceMotion || showContent ? 0 : 22 }}
        transition={{ duration: reduceMotion ? 0 : showContent ? 0.26 : 0.15, delay: !reduceMotion && showContent ? 0.055 : 0, ease: EASE }}
-       className={`mt-6 flex flex-wrap items-center gap-2.5 sm:mt-7 ${showContent ? 'pointer-events-auto' : 'pointer-events-none'}`}
+       className={`mt-2.5 flex flex-wrap items-center gap-1.5 sm:mt-7 sm:gap-2.5 ${showContent ? 'pointer-events-auto' : 'pointer-events-none'}`}
       >
-       <Link to={banner?.buttonLink || '/products'} className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-white px-4 text-[13px] font-semibold text-[#16131d] transition-[background-color,transform] duration-200 hover:bg-purple-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-safe:active:scale-[0.98] sm:px-5 sm:text-sm">{banner?.buttonText || 'Shop now'}</Link>
-       <Link to="/offers" className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-white/20 bg-white/[0.06] px-4 text-[13px] font-medium text-white backdrop-blur-md transition-colors duration-200 hover:border-white/40 hover:bg-white/[0.12] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:px-5 sm:text-sm">View offers</Link>
+       <Link to={banner?.buttonLink || '/products'} className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg bg-white px-3 text-[11px] sm:min-h-11 sm:rounded-xl font-semibold text-[#16131d] transition-[background-color,transform] duration-200 hover:bg-purple-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-safe:active:scale-[0.98] sm:px-5 sm:text-sm">{banner?.buttonText || 'Shop now'}</Link>
+       <Link to="/offers" className="inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg border border-white/20 bg-white/[0.06] px-3 text-[11px] sm:min-h-11 sm:rounded-xl font-medium text-white backdrop-blur-md transition-colors duration-200 hover:border-white/40 hover:bg-white/[0.12] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:px-5 sm:text-sm">View offers</Link>
       </motion.div>
      </motion.div>
     </div>
 
     {hasSlides && (
-     <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-4 sm:bottom-5">
-      <div role="group" aria-label="Banner navigation" className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full bg-black/35 px-2.5 py-1 backdrop-blur-md">
+     <div className="pointer-events-none absolute inset-x-0 bottom-1.5 z-20 flex justify-center px-4 sm:bottom-5">
+      <div role="group" aria-label="Banner navigation" className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-full bg-black/35 px-2 py-0.5 backdrop-blur-md sm:gap-1 sm:px-2.5 sm:py-1">
        {heroBanners.map((item, index) => {
         const active = index === current.index
         const label = active && !reduceMotion ? `${userPaused ? 'Resume' : 'Pause'} automatic banner rotation` : `Show banner ${index + 1}${item.title ? `: ${item.title}` : ''}`
         return (
-         <button key={item._id || index} type="button" onClick={() => selectSlide(index)} aria-label={label} title={label} aria-current={active ? 'true' : undefined} className="group flex h-8 min-w-7 cursor-pointer items-center justify-center rounded-full px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
-          <span className={`relative block h-[5px] overflow-hidden rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none ${active ? 'w-9 bg-white/40' : 'w-[7px] bg-white/45 group-hover:bg-white/80'}`}>
+         <button key={item._id || index} type="button" onClick={() => selectSlide(index)} aria-label={label} title={label} aria-current={active ? 'true' : undefined} className="group flex h-6 min-w-6 cursor-pointer sm:h-8 sm:min-w-7 items-center justify-center rounded-full px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+          <span className={`relative block h-1 overflow-hidden sm:h-[5px] rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none ${active ? 'w-6 bg-white/40 sm:w-9' : 'w-1.5 bg-white/45 group-hover:bg-white/80 sm:w-[7px]'}`}>
            {active && (reduceMotion ? <span className="absolute inset-0 rounded-full bg-white" /> : <span ref={progressRef} className="absolute inset-0 origin-left rounded-full bg-white" style={{ transform: `scaleX(${elapsedRef.current / HERO_INTERVAL})` }} />)}
           </span>
          </button>
@@ -519,17 +519,17 @@ function CategorySection({ categories, reduceMotion }) {
 
 function CampaignSection({ banners, reduceMotion }) {
  return (
-  <section className="hexa-container pb-12 sm:pb-14">
-   <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.12 }} className="grid gap-4 lg:grid-cols-2">
+  <section className="hexa-container pb-8 sm:pb-14">
+   <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.12 }} className="grid gap-2.5 sm:gap-4 lg:grid-cols-2">
     {banners.map((banner) => (
      <motion.div key={banner._id} variants={reveal}>
-      <Link to={banner.buttonLink || '/products'} className="group relative block min-h-64 overflow-hidden rounded-[20px] border border-[var(--hexa-border)] transition-[border-color] duration-200 hover:border-purple-500/30">
+      <Link to={banner.buttonLink || '/products'} className="group relative isolate block aspect-[2/1] min-h-[136px] overflow-hidden rounded-[14px] bg-[#101018] sm:aspect-auto sm:min-h-64 sm:rounded-[20px] border border-[var(--hexa-border)] transition-[border-color] duration-200 hover:border-purple-500/30">
        {banner.image?.url && <img src={optimizeImageUrl(banner.image.url, 1200)} alt={banner.title || 'Featured campaign'} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full transform-gpu object-cover transition-transform duration-500 ease-out group-hover:scale-[1.02]" />}
-       <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(8,8,12,.94)_0%,rgba(8,8,12,.72)_52%,rgba(8,8,12,.22)_100%)]" />
-       <div className="relative flex min-h-64 max-w-md flex-col justify-center p-6 sm:p-7">
-        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-white/15 bg-black/25 px-3 py-1.5 text-[11px] font-medium text-purple-200 backdrop-blur-md"><UIIcon icon={SparklesIcon} size={13} strokeWidth={1.8} />{banner.badge || 'Featured campaign'}</span>
-        <h3 className="mt-4 text-[28px] font-semibold tracking-[-0.03em] text-white">{banner.title}</h3>
-        <span className="mt-5 inline-flex w-fit items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-[13px] font-medium text-white backdrop-blur-md transition-[background-color,border-color] duration-150 group-hover:border-white/25 group-hover:bg-white/15">{banner.buttonText || 'Shop now'}<UIIcon icon={ShoppingBag01Icon} size={14} strokeWidth={1.9} className="transition-transform duration-150 group-hover:translate-x-0.5" /></span>
+       <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(8,8,12,.80)_0%,rgba(8,8,12,.48)_55%,rgba(8,8,12,.08)_100%)] sm:bg-[linear-gradient(90deg,rgba(8,8,12,.94)_0%,rgba(8,8,12,.72)_52%,rgba(8,8,12,.22)_100%)]" />
+       <div className="absolute inset-0 flex sm:relative sm:min-h-64 max-w-md flex-col justify-center p-3.5 sm:p-7">
+        <span className="hidden sm:inline-flex w-fit items-center gap-1.5 rounded-full border border-white/15 bg-black/25 px-3 py-1.5 text-[11px] font-medium text-purple-200 backdrop-blur-md"><UIIcon icon={SparklesIcon} size={13} strokeWidth={1.8} />{banner.badge || 'Featured campaign'}</span>
+        <h3 className="line-clamp-2 text-[17px] leading-tight sm:line-clamp-none sm:mt-4 sm:text-[28px] sm:leading-normal font-semibold tracking-[-0.03em] text-white">{banner.title}</h3>
+        <span className="mt-2.5 sm:mt-5 inline-flex w-fit items-center gap-1.5 rounded-lg sm:rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:py-2 sm:text-[13px] font-medium text-white backdrop-blur-md transition-[background-color,border-color] duration-150 group-hover:border-white/25 group-hover:bg-white/15">{banner.buttonText || 'Shop now'}<UIIcon icon={ShoppingBag01Icon} size={14} strokeWidth={1.9} className="hidden sm:block transition-transform duration-150 group-hover:translate-x-0.5" /></span>
        </div>
       </Link>
      </motion.div>
@@ -541,18 +541,18 @@ function CampaignSection({ banners, reduceMotion }) {
 
 function SpotlightSection({ products, reduceMotion }) {
  return (
-  <section className="hexa-container pb-14 pt-2">
+  <section className="hexa-container pb-8 pt-2 sm:pb-14">
    <SectionHead kicker="Spotlight" title="Featured service campaigns" />
-   <div className="mt-6 space-y-4">
+   <div className="mt-4 space-y-2.5 sm:mt-6 sm:space-y-4">
     {products.map((product, index) => (
      <motion.div key={product._id} initial={reduceMotion ? false : { opacity: 0, y: 12 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.14 }} transition={{ duration: reduceMotion ? 0 : 0.34, ease: EASE }}>
-      <Link to={`/product/${product.slug}`} className="group relative block min-h-60 overflow-hidden rounded-[20px] border border-[var(--hexa-border)] transition-[border-color] duration-200 hover:border-purple-500/30">
+      <Link to={`/product/${product.slug}`} className="group relative isolate block aspect-[2/1] min-h-[136px] overflow-hidden rounded-[14px] bg-[#101018] sm:aspect-auto sm:min-h-60 sm:rounded-[20px] border border-[var(--hexa-border)] transition-[border-color] duration-200 hover:border-purple-500/30">
        <img src={optimizeImageUrl(product.bannerImage.url, 800)} alt={`${product.name} campaign`} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full transform-gpu object-cover transition-transform duration-500 ease-out group-hover:scale-[1.018]" />
-       <div className={`absolute inset-0 ${index % 2 ? 'bg-[linear-gradient(270deg,rgba(8,8,12,.94),rgba(8,8,12,.28))]' : 'bg-[linear-gradient(90deg,rgba(8,8,12,.94),rgba(8,8,12,.28))]'}`} />
-       <div className={`relative flex min-h-60 max-w-2xl flex-col justify-center p-6 sm:p-7 ${index % 2 ? 'ml-auto items-end text-right' : ''}`}>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/25 px-3 py-1.5 text-[11px] font-medium text-purple-200 backdrop-blur-md"><UIIcon icon={SparklesIcon} size={13} strokeWidth={1.8} />Product spotlight</span>
-        <h3 className="mt-4 text-[28px] font-semibold tracking-[-0.03em] text-white sm:text-3xl">{product.name}</h3>
-        <span className="mt-5 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-[13px] font-medium text-white backdrop-blur-md transition-[background-color,border-color] duration-150 group-hover:border-white/25 group-hover:bg-white/15">View plans<UIIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.9} className="transition-transform duration-150 group-hover:translate-x-0.5" /></span>
+       <div className={`absolute inset-0 ${index % 2 ? 'bg-[linear-gradient(270deg,rgba(8,8,12,.80),rgba(8,8,12,.10))] sm:bg-[linear-gradient(270deg,rgba(8,8,12,.94),rgba(8,8,12,.28))]' : 'bg-[linear-gradient(90deg,rgba(8,8,12,.80),rgba(8,8,12,.10))] sm:bg-[linear-gradient(90deg,rgba(8,8,12,.94),rgba(8,8,12,.28))]'}`} />
+       <div className={`absolute inset-0 flex sm:relative sm:min-h-60 max-w-2xl flex-col justify-center p-3.5 sm:p-7 ${index % 2 ? 'ml-auto items-end text-right' : ''}`}>
+        <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/25 px-3 py-1.5 text-[11px] font-medium text-purple-200 backdrop-blur-md"><UIIcon icon={SparklesIcon} size={13} strokeWidth={1.8} />Product spotlight</span>
+        <h3 className="line-clamp-2 text-[17px] leading-tight sm:line-clamp-none sm:mt-4 sm:text-3xl sm:leading-9 font-semibold tracking-[-0.03em] text-white">{product.name}</h3>
+        <span className="mt-2.5 sm:mt-5 inline-flex w-fit sm:w-auto items-center gap-1.5 rounded-lg sm:rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:py-2 sm:text-[13px] font-medium text-white backdrop-blur-md transition-[background-color,border-color] duration-150 group-hover:border-white/25 group-hover:bg-white/15">View plans<UIIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.9} className="hidden sm:block transition-transform duration-150 group-hover:translate-x-0.5" /></span>
        </div>
       </Link>
      </motion.div>
