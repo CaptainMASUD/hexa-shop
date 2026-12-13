@@ -7,8 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import Settings, get_settings
 from app.middleware.rate_limit import InMemoryRateLimiter
+from app.routes.behavior import router as behavior_router
 from app.routes.chat import router as chat_router
 from app.routes.support import router as support_router
+from app.services.behavior_service import BehaviorService
 from app.services.gemini_service import GeminiService
 from app.services.hexa_api_service import HexaApiService
 
@@ -63,8 +65,13 @@ def create_app(
     app.state.settings = settings
     app.state.gemini_service = gemini_service or GeminiService(settings)
     app.state.hexa_api_service = hexa_api_service or HexaApiService(settings)
+    app.state.behavior_service = BehaviorService()
     app.state.rate_limiter = rate_limiter or InMemoryRateLimiter(
         limit=settings.requests_per_minute,
+        window_seconds=60,
+    )
+    app.state.behavior_rate_limiter = InMemoryRateLimiter(
+        limit=settings.behavior_requests_per_minute,
         window_seconds=60,
     )
     app.state.support_rate_limiter = support_rate_limiter or InMemoryRateLimiter(
@@ -81,6 +88,7 @@ def create_app(
         }
 
     app.include_router(chat_router)
+    app.include_router(behavior_router)
     app.include_router(support_router)
     return app
 

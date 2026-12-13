@@ -20,6 +20,7 @@ export const sendChatMessage = async ({
   message,
   history = [],
   page = '',
+  recentPages = [],
   cartProductIds = [],
   guestViewProductIds = [],
 }) => {
@@ -39,6 +40,7 @@ export const sendChatMessage = async ({
       message: String(message).trim(),
       history: Array.isArray(history) ? history : [],
       page: page || (typeof window !== 'undefined' ? window.location.pathname : '/'),
+      recentPages: Array.isArray(recentPages) ? recentPages.slice(-20) : [],
       cartProductIds: Array.isArray(cartProductIds) ? cartProductIds : [],
       guestViewProductIds: Array.isArray(guestViewProductIds) ? guestViewProductIds : [],
     },
@@ -46,6 +48,55 @@ export const sendChatMessage = async ({
   )
 
   return response.data
+}
+
+/**
+ * Send live user navigation & behavior signals to the Python HEXA AI behavior engine
+ * so the agent understands user intent (comparison shopping, checkout hesitation, support friction, etc.)
+ * and acts proactively.
+ */
+export const fetchBehaviorNudge = async (
+  {
+    page = '/',
+    recentPages = [],
+    visitCount = 1,
+    dwellSeconds = 0,
+    cartItemCount = 0,
+    cartProductIds = [],
+    guestViewProductIds = [],
+    userName = '',
+  },
+  signal
+) => {
+  if (!CHATBOT_BASE_URL) {
+    return null
+  }
+
+  const token = getAccessToken()
+  const headers = {}
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+
+  try {
+    const response = await chatbotClient.post(
+      '/api/behavior',
+      {
+        page: page || '/',
+        recentPages: Array.isArray(recentPages) ? recentPages.slice(-20) : [],
+        visitCount: Math.max(1, Number(visitCount) || 1),
+        dwellSeconds: Math.max(0, Number(dwellSeconds) || 0),
+        cartItemCount: Math.max(0, Number(cartItemCount) || 0),
+        cartProductIds: Array.isArray(cartProductIds) ? cartProductIds : [],
+        guestViewProductIds: Array.isArray(guestViewProductIds) ? guestViewProductIds : [],
+        userName: userName ? String(userName).slice(0, 80) : null,
+      },
+      { headers, timeout: 8000, signal }
+    )
+    return response.data
+  } catch {
+    return null
+  }
 }
 
 /**

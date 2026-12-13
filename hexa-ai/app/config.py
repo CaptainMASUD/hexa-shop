@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     max_history_messages: int = Field(default=12, ge=0, le=30, validation_alias="MAX_HISTORY_MESSAGES")
     max_message_chars: int = Field(default=4000, ge=100, le=12000, validation_alias="MAX_MESSAGE_CHARS")
     requests_per_minute: int = Field(default=20, ge=1, le=600, validation_alias="REQUESTS_PER_MINUTE")
+    behavior_requests_per_minute: int = Field(default=90, ge=1, le=1200, validation_alias="BEHAVIOR_REQUESTS_PER_MINUTE")
     support_requests_per_minute: int = Field(default=60, ge=1, le=1000, validation_alias="SUPPORT_REQUESTS_PER_MINUTE")
     gemini_temperature: float = Field(default=0.2, ge=0, le=2, validation_alias="GEMINI_TEMPERATURE")
     gemini_max_output_tokens: int = Field(default=700, ge=64, le=4096, validation_alias="GEMINI_MAX_OUTPUT_TOKENS")

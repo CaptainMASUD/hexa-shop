@@ -10,7 +10,7 @@ import {
   ArrowRight01Icon,
   ShoppingBag01Icon,
 } from '@hugeicons/core-free-icons'
-import { sendChatMessage } from '../api/chatbot.api'
+import { sendChatMessage, fetchBehaviorNudge } from '../api/chatbot.api'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import RichMessage from './RichMessage'
@@ -32,6 +32,28 @@ const QUICK_PROMPTS = [
   'How do I buy wallet credits?',
   'Where can I find my active subscriptions?',
 ]
+
+function getOfflineFallbackNudge(pathname) {
+  if (pathname.startsWith('/checkout')) {
+    return {
+      badge: 'Checkout Help',
+      message: 'Need a quick hand with payment options or TrxID verification? Ask me right here.',
+      suggestedPrompt: 'What payment methods are currently available?',
+    }
+  }
+  if (pathname.startsWith('/account')) {
+    return {
+      badge: 'Account Help',
+      message: 'Need help with orders, subscriptions, or support? Ask your HEXA Agent anytime.',
+      suggestedPrompt: 'Check my orders or subscriptions',
+    }
+  }
+  return {
+    badge: 'HEXA Concierge',
+    message: 'Need help picking a plan or comparing options? Ask your HEXA Agent right here.',
+    suggestedPrompt: 'What subscriptions and plans do you recommend?',
+  }
+}
 
 export default function HexaAssistant() {
   const { user, isAuthenticated } = useAuth()
@@ -58,10 +80,109 @@ export default function HexaAssistant() {
   })
 
   const [input, setInput] = useState('')
+  const [floatingInput, setFloatingInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const [showTooltip, setShowTooltip] = useState(true)
+  const [showFloatingBubble, setShowFloatingBubble] = useState(true)
+  const [floatingMode, setFloatingMode] = useState('hint') // 'hint' | 'reply'
+  const [behaviorNudge, setBehaviorNudge] = useState(null)
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
+  const routeKey = `${location.pathname}${location.search}`
+  const prevRouteRef = useRef(null)
+
+  const getNavigationSignals = (currentRoute) => {
+    let trail = []
+    let counts = {}
+    try {
+      trail = JSON.parse(sessionStorage.getItem('hexa_nav_trail') || '[]')
+      counts = JSON.parse(sessionStorage.getItem('hexa_nav_counts') || '{}')
+    } catch {
+      trail = []
+      counts = {}
+    }
+    if (!Array.isArray(trail)) trail = []
+    if (typeof counts !== 'object' || counts === null) counts = {}
+
+    if (trail[trail.length - 1] !== currentRoute) {
+      trail = [...trail, currentRoute].slice(-12)
+      counts[currentRoute] = (Number(counts[currentRoute]) || 0) + 1
+      try {
+        sessionStorage.setItem('hexa_nav_trail', JSON.stringify(trail))
+        sessionStorage.setItem('hexa_nav_counts', JSON.stringify(counts))
+      } catch {
+        // ignore sessionStorage quota errors
+      }
+    }
+
+    return {
+      recentPages: trail,
+      visitCount: Math.max(1, Number(counts[currentRoute]) || 1),
+    }
+  }
+
+  // Ask Python HEXA AI behavior engine to interpret navigation, cart, and revisit behavior
+  useEffect(() => {
+    const navChanged = prevRouteRef.current !== null && prevRouteRef.current !== routeKey
+    prevRouteRef.current = routeKey
+
+    const { recentPages, visitCount } = getNavigationSignals(routeKey)
+    if (navChanged && !isOpen) {
+      setFloatingMode('hint')
+      setShowFloatingBubble(true)
+    }
+
+    if (isOpen) return undefined
+
+    const controller = new AbortController()
+    const cartProductIds = (cart?.items || []).map((item) => item.productId).filter(Boolean)
+    let guestViewProductIds = []
+    try {
+      guestViewProductIds = JSON.parse(sessionStorage.getItem('hexa_guest_views') || '[]')
+    } catch {
+      guestViewProductIds = []
+    }
+
+    const requestBehaviorFromPython = (dwellSeconds) =>
+      fetchBehaviorNudge(
+        {
+          page: routeKey,
+          recentPages,
+          visitCount,
+          dwellSeconds,
+          cartItemCount: cart?.items?.length || 0,
+          cartProductIds,
+          guestViewProductIds,
+          userName: isAuthenticated ? user?.name || '' : '',
+        },
+        controller.signal
+      ).then((res) => {
+        if (!controller.signal.aborted && res?.success && res?.message) {
+          setBehaviorNudge(res)
+          if (res.action === 'silent') {
+            setShowFloatingBubble(false)
+          }
+        }
+      })
+
+    const initialTimer = setTimeout(() => {
+      requestBehaviorFromPython(0)
+    }, 350)
+
+    // Re-evaluate dwell hesitation if user lingers on checkout or a product page
+    const isHighIntentPage =
+      location.pathname.startsWith('/checkout') || location.pathname.startsWith('/product/')
+    const dwellTimer = isHighIntentPage
+      ? setTimeout(() => {
+          requestBehaviorFromPython(12)
+        }, 12000)
+      : null
+
+    return () => {
+      controller.abort()
+      clearTimeout(initialTimer)
+      if (dwellTimer) clearTimeout(dwellTimer)
+    }
+  }, [routeKey, isOpen, cart?.items, isAuthenticated, user?.name, location.pathname])
 
   // Save conversation to sessionStorage
   useEffect(() => {
@@ -98,16 +219,28 @@ export default function HexaAssistant() {
       timestamp: new Date(),
     }
     setMessages([freshGreeting])
+    setFloatingMode('hint')
     try {
       sessionStorage.removeItem('hexa_chat_history')
-    } catch {}
+    } catch {
+      // ignore sessionStorage errors
+    }
   }
 
-  const handleSendMessage = async (textToSend = null) => {
+  const handleSendMessage = async (textToSend = null, options = {}) => {
+    const { keepFloating = false } = options
     const query = String(textToSend || input).trim()
     if (!query || loading) return
 
-    setShowTooltip(false)
+    if (keepFloating) {
+      setFloatingMode('reply')
+      setShowFloatingBubble(true)
+    } else if (!isOpen) {
+      setFloatingMode('reply')
+      setShowFloatingBubble(true)
+    } else {
+      setShowFloatingBubble(false)
+    }
     const userMsg = {
       id: `user-${Date.now()}`,
       role: 'user',
@@ -133,18 +266,32 @@ export default function HexaAssistant() {
     let guestViewProductIds = []
     try {
       guestViewProductIds = JSON.parse(sessionStorage.getItem('hexa_guest_views') || '[]')
-    } catch {}
+    } catch {
+      // ignore invalid sessionStorage JSON
+    }
 
     setMessages((prev) => [...prev, userMsg])
-    setInput('')
-    if (textareaRef.current) textareaRef.current.style.height = 'auto'
+    if (keepFloating) {
+      setFloatingInput('')
+    } else {
+      setInput('')
+      if (textareaRef.current) textareaRef.current.style.height = 'auto'
+    }
     setLoading(true)
+
+    let recentPages = []
+    try {
+      recentPages = JSON.parse(sessionStorage.getItem('hexa_nav_trail') || '[]')
+    } catch {
+      recentPages = []
+    }
 
     try {
       const response = await sendChatMessage({
         message: query,
         history: historyPayload,
-        page: location.pathname,
+        page: routeKey,
+        recentPages: Array.isArray(recentPages) ? recentPages : [],
         cartProductIds,
         guestViewProductIds,
       })
@@ -160,6 +307,10 @@ export default function HexaAssistant() {
       }
 
       setMessages((prev) => [...prev, botReply])
+      if (keepFloating || !isOpen) {
+        setFloatingMode('reply')
+        setShowFloatingBubble(true)
+      }
     } catch (err) {
       let errorMessage = 'Sorry, I stepped away for a moment — our support agent service is temporarily unreachable. Please try again shortly.'
       const detail = err?.response?.data?.detail
@@ -184,6 +335,10 @@ export default function HexaAssistant() {
       }
 
       setMessages((prev) => [...prev, errorReply])
+      if (keepFloating || !isOpen) {
+        setFloatingMode('reply')
+        setShowFloatingBubble(true)
+      }
     } finally {
       setLoading(false)
     }
@@ -195,6 +350,48 @@ export default function HexaAssistant() {
       handleSendMessage()
     }
   }
+
+  const hasAskedQuestion = messages.some((m) => m.role === 'user')
+  const latestUserMessage = [...messages].reverse().find((m) => m.role === 'user')
+  const latestAgentMessage = [...messages]
+    .reverse()
+    .find(
+      (m) =>
+        m.role === 'model' &&
+        m.id !== 'init-greeting' &&
+        !String(m.id || '').startsWith('greeting-')
+    )
+
+  const handleMinimizeChat = () => {
+    setIsOpen(false)
+    if (loading || hasAskedQuestion) {
+      setFloatingMode('reply')
+      setShowFloatingBubble(true)
+    } else {
+      setFloatingMode('hint')
+      setShowFloatingBubble(false)
+    }
+  }
+
+  const handleToggleDrawer = () => {
+    if (isOpen) {
+      handleMinimizeChat()
+    } else {
+      setIsOpen(true)
+      setShowFloatingBubble(false)
+    }
+  }
+
+  const fallbackNudge = getOfflineFallbackNudge(location.pathname)
+  const activeBadge = behaviorNudge?.badge || fallbackNudge.badge
+  const activeHint = behaviorNudge?.message || fallbackNudge.message
+  const activeSuggestedPrompt = behaviorNudge?.suggestedPrompt || fallbackNudge.suggestedPrompt
+  const nudgeProduct =
+    Array.isArray(behaviorNudge?.products) && behaviorNudge.products.length > 0
+      ? behaviorNudge.products[0]
+      : null
+  const showReplyCard =
+    hasAskedQuestion && (loading || (floatingMode === 'reply' && Boolean(latestAgentMessage)))
 
   return (
     <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end">
@@ -240,7 +437,7 @@ export default function HexaAssistant() {
               </button>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
+                onClick={handleMinimizeChat}
                 title="Minimize chat"
                 className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-white transition"
               >
@@ -490,51 +687,160 @@ export default function HexaAssistant() {
         </div>
       )}
 
-      {/* Floating Trigger Button & Tooltip */}
-      <div className="flex items-center gap-2.5">
-        {!isOpen && showTooltip && (
-          <div
-            onClick={() => {
-              setIsOpen(true)
-              setShowTooltip(false)
-            }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                setIsOpen(true)
-                setShowTooltip(false)
-              }
-            }}
-            className="group/tooltip hidden sm:flex items-center gap-2.5 rounded-2xl border border-purple-200/80 dark:border-purple-500/25 bg-white/95 dark:bg-[#0d0c15]/95 backdrop-blur-xl text-gray-800 dark:text-gray-100 pl-3 pr-2 py-2 text-xs font-medium shadow-[0_8px_24px_rgba(0,0,0,0.12)] dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] hover:border-purple-500/40 hover:scale-[1.015] active:scale-[0.99] transition-all duration-200 cursor-pointer select-none"
-          >
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center">
-              <img src={hexaAgentIcon} alt="" className="h-6 w-6 object-contain select-none" />
-            </span>
-            <span className="text-[12px] font-normal leading-tight text-gray-600 dark:text-gray-300">
-              Need help picking a plan? Talk to a{' '}
-              <strong className="font-semibold text-purple-600 dark:text-purple-400">HEXA Agent</strong>
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                setShowTooltip(false)
+      {/* Floating Trigger Button & Context/Live-Reply Speech Bubble */}
+      <div className="flex items-end gap-2.5">
+        {!isOpen && showFloatingBubble && (
+          <div className="w-[calc(100vw-6.5rem)] sm:w-[310px] rounded-2xl rounded-br-sm border border-purple-200/90 dark:border-purple-500/30 bg-white/95 dark:bg-[#0d0c15]/95 backdrop-blur-xl text-gray-800 dark:text-gray-100 p-3 text-xs shadow-[0_12px_32px_rgba(15,10,35,0.18)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.55)] animate-in fade-in slide-in-from-bottom-2 duration-200">
+            {/* Bubble Header */}
+            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-gray-100 dark:border-white/10">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <img src={hexaAgentIcon} alt="" className="h-5 w-5 object-contain shrink-0 select-none" />
+                <span className="font-bold text-[11px] text-gray-900 dark:text-white truncate">
+                  HEXA Agent
+                </span>
+                <span className="rounded-md bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0">
+                  {loading ? 'Replying' : showReplyCard ? 'Live' : activeBadge}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(true)
+                    setShowFloatingBubble(false)
+                  }}
+                  className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-500/20 transition cursor-pointer"
+                  title="Expand full chat"
+                >
+                  Open chat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowFloatingBubble(false)}
+                  aria-label="Close message bubble"
+                  className="flex h-5 w-5 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200/70 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200 transition cursor-pointer"
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} size={12} />
+                </button>
+              </div>
+            </div>
+
+            {/* Bubble Content: Live Reply / Typing / Page-Aware Guide */}
+            {showReplyCard ? (
+              <div className="space-y-1.5">
+                {latestUserMessage && (
+                  <p className="truncate text-[10px] font-medium text-gray-500 dark:text-gray-400">
+                    You: {latestUserMessage.content}
+                  </p>
+                )}
+
+                {loading ? (
+                  <div className="flex items-center gap-2 py-1 text-purple-600 dark:text-purple-300 font-medium text-[11px]">
+                    <span className="flex items-center gap-1">
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-purple-600 dark:bg-purple-400" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-purple-600 dark:bg-purple-400 [animation-delay:0.2s]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-purple-600 dark:bg-purple-400 [animation-delay:0.4s]" />
+                    </span>
+                    <span>Checking that for you...</span>
+                  </div>
+                ) : (
+                  <div className="max-h-[155px] overflow-y-auto pr-1 text-[11.5px] leading-relaxed text-gray-800 dark:text-gray-100">
+                    <RichMessage
+                      content={latestAgentMessage?.content}
+                      onLinkClick={() => setShowFloatingBubble(false)}
+                    />
+                  </div>
+                )}
+
+                {!loading && Array.isArray(latestAgentMessage?.products) && latestAgentMessage.products.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOpen(true)
+                      setShowFloatingBubble(false)
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-purple-50 dark:bg-purple-500/15 border border-purple-200/80 dark:border-purple-500/30 px-2 py-1 text-[10px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-500/25 transition cursor-pointer"
+                  >
+                    <HugeiconsIcon icon={ShoppingBag01Icon} size={11} />
+                    <span>View {latestAgentMessage.products.length} recommended plans</span>
+                    <HugeiconsIcon icon={ArrowRight01Icon} size={10} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p
+                  onClick={() => {
+                    setIsOpen(true)
+                    setShowFloatingBubble(false)
+                  }}
+                  className="text-[11.5px] leading-relaxed text-gray-700 dark:text-gray-200 cursor-pointer hover:text-purple-700 dark:hover:text-purple-200 transition"
+                >
+                  {activeHint}
+                </p>
+
+                {nudgeProduct && (
+                  <Link
+                    to={nudgeProduct.url || `/product/${nudgeProduct.slug}`}
+                    onClick={() => setShowFloatingBubble(false)}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-purple-200/80 dark:border-purple-500/25 bg-purple-50/70 dark:bg-purple-950/30 px-2.5 py-1.5 hover:border-purple-500/50 transition"
+                  >
+                    <span className="truncate text-[11px] font-semibold text-gray-900 dark:text-white">
+                      {nudgeProduct.name}
+                    </span>
+                    <span className="shrink-0 text-[11px] font-extrabold text-purple-700 dark:text-purple-300">
+                      ৳{nudgeProduct.price}
+                    </span>
+                  </Link>
+                )}
+
+                {activeSuggestedPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => handleSendMessage(activeSuggestedPrompt, { keepFloating: true })}
+                    className="w-full flex items-center justify-between gap-1.5 rounded-xl border border-purple-300/70 dark:border-purple-500/30 bg-purple-50/80 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 px-2.5 py-1.5 text-left text-[10.5px] font-semibold text-purple-800 dark:text-purple-200 transition cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <HugeiconsIcon icon={SparklesIcon} size={11} className="shrink-0 text-purple-600 dark:text-purple-300" />
+                      <span className="truncate">{activeSuggestedPrompt}</span>
+                    </span>
+                    <HugeiconsIcon icon={ArrowRight01Icon} size={11} className="shrink-0" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Inline Quick-Ask Bar in Minimized Floating Stage */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                handleSendMessage(floatingInput, { keepFloating: true })
               }}
-              aria-label="Close tooltip"
-              className="flex h-5 w-5 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200/60 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200 transition-colors cursor-pointer ml-0.5"
+              className="mt-2 flex items-center gap-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#161522] px-2 py-1 focus-within:border-purple-500 dark:focus-within:border-purple-400 transition"
             >
-              <HugeiconsIcon icon={Cancel01Icon} size={12} />
-            </button>
+              <input
+                type="text"
+                value={floatingInput}
+                onChange={(e) => setFloatingInput(e.target.value)}
+                placeholder="Ask a question..."
+                className="w-full bg-transparent text-[11px] text-gray-900 dark:text-[#f7f4ff] placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!floatingInput.trim() || loading}
+                aria-label="Send quick question"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-40 transition cursor-pointer"
+              >
+                <HugeiconsIcon icon={SentIcon} size={12} />
+              </button>
+            </form>
           </div>
         )}
 
         <button
           type="button"
-          onClick={() => {
-            setIsOpen((prev) => !prev)
-            setShowTooltip(false)
-          }}
+          onClick={handleToggleDrawer}
           aria-label={isOpen ? 'Close HEXA Agent Chat' : 'Open HEXA Agent Chat'}
           className={
             isOpen

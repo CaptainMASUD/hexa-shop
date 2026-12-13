@@ -8,6 +8,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 
 from app.middleware.rate_limit import build_rate_limit_key
 from app.schemas.chat import ChatRequest, ChatResponse, RecommendedProduct
+from app.services.behavior_service import format_behavior_context_for_chat
 from app.services.gemini_service import GeminiConfigurationError, GeminiProviderError
 
 logger = logging.getLogger(__name__)
@@ -112,6 +113,9 @@ async def chat(
     context_parts: list[str] = []
     if payload.page:
         context_parts.append(f"Current page: {payload.page}")
+    behavior_summary = format_behavior_context_for_chat(payload.page, payload.recentPages)
+    if behavior_summary:
+        context_parts.append(behavior_summary)
 
     recommended_products_list: list[dict[str, Any]] = []
     hexa_api = request.app.state.hexa_api_service
