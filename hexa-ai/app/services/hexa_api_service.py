@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -29,7 +30,43 @@ _SENSITIVE_KEYS = {
     "emailverificationtoken",
     "secret",
     "secretkey",
+    "accountnumber",
+    "accountname",
+    "branchname",
+    "routingnumber",
+    "iban",
+    "swiftcode",
+    "qrcode",
+    "instructions",
+    "publicconfig",
+    "webhooksecret",
+    "clientsecret",
+    "merchantid",
+    "merchantkey",
+    "phone",
+    "phonenumber",
 }
+
+_PUBLIC_PAYMENT_FIELDS = ("name", "slug", "gatewayType", "accountType", "chargeNote")
+_PUBLIC_CATEGORY_FIELDS = ("name", "slug", "url")
+_STORE_CONTEXT_TTL_SECONDS = 60.0
+
+
+def sanitize_payment_method(method: dict[str, Any]) -> dict[str, Any] | None:
+    """Allow only non-sensitive public payment method summary fields through the AI barrier."""
+    if method.get("active") is False:
+        return None
+    name = str(method.get("name") or "").strip()
+    if not name:
+        return None
+    cleaned: dict[str, Any] = {"name": name}
+    for key in _PUBLIC_PAYMENT_FIELDS:
+        if key == "name":
+            continue
+        val = method.get(key)
+        if val is not None and str(val).strip():
+            cleaned[key] = str(val).strip()
+    return cleaned
 
 
 def _normalize_key(key: str) -> str:
@@ -63,6 +100,8 @@ class HexaApiService:
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
         self._client = client
+        self._store_context_cache: dict[str, Any] | None = None
+        self._store_context_expires_at: float = 0.0
 
     async def _get(
         self,
@@ -149,3 +188,77 @@ class HexaApiService:
             logger.warning("Unable to fetch recommendations from MERN: %s", type(exc).__name__)
 
         return []
+
+    async def fetch_store_context(self) -> dict[str, Any] | None:
+        """
+        Fetch public, strictly allowlisted payment methods and active categories from the DB.
+        Applies an explicit field allowlist barrier so merchant account numbers, recipient numbers,
+        QR codes, bank branch details, and raw instructions never enter the AI prompt.
+        """
+        now = time.monotonic()
+        if self._store_context_cache is not None and now < self._store_context_expires_at:
+            return self._store_context_cache
+
+        base_url = self.settings.hexa_api_url.rstrip("/")
+        store_url = f"{base_url}/api/v1/engagement/store-context"
+        payment_methods: list[dict[str, Any]] = []
+        categories: list[dict[str, Any]] = []
+        wallet_supported = True
+
+        try:
+            response = await self._get(store_url)
+            if response.status_code == 200:
+                payload = response.json()
+                data = payload.get("data") if isinstance(payload, dict) else None
+                if isinstance(data, dict):
+                    raw_methods = data.get("paymentMethods") or []
+                    for item in raw_methods:
+                        if isinstance(item, dict):
+                            safe_method = sanitize_payment_method(item)
+                            if safe_method:
+                                payment_methods.append(safe_method)
+                    for cat in data.get("categories") or []:
+                        if isinstance(cat, dict) and cat.get("name"):
+                            categories.append(
+                                {
+                                    k: str(cat[k]).strip()
+                                    for k in _PUBLIC_CATEGORY_FIELDS
+                                    if cat.get(k) is not None and str(cat[k]).strip()
+                                }
+                            )
+                    if "walletCreditsSupported" in data:
+                        wallet_supported = bool(data["walletCreditsSupported"])
+            elif response.status_code == 404:
+                # Backward-compatible fallback to public /payment-methods wrapped in strict field allowlist.
+                pm_resp = await self._get(f"{base_url}/api/v1/payment-methods")
+                if pm_resp.status_code == 200:
+                    pm_payload = pm_resp.json()
+                    raw_list = pm_payload.get("data") if isinstance(pm_payload, dict) else None
+                    if isinstance(raw_list, list):
+                        for item in raw_list:
+                            if isinstance(item, dict):
+                                safe_method = sanitize_payment_method(item)
+                                if safe_method:
+                                    payment_methods.append(safe_method)
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            logger.warning("Unable to fetch public storefront context from MERN: %s", type(exc).__name__)
+            return None
+
+        if not payment_methods and not categories:
+            return None
+
+        result = sanitize_context(
+            {
+                "paymentMethods": payment_methods,
+                "walletCreditsSupported": wallet_supported,
+                "categories": categories,
+            }
+        )
+        encoded = json.dumps(result, ensure_ascii=False, default=str).encode("utf-8")
+        if len(encoded) > self.MAX_CONTEXT_BYTES:
+            logger.warning("Public storefront context exceeded safe prompt size and was omitted")
+            return None
+
+        self._store_context_cache = result
+        self._store_context_expires_at = time.monotonic() + _STORE_CONTEXT_TTL_SECONDS
+        return result

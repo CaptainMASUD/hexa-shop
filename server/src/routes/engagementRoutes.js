@@ -4,7 +4,7 @@ import {
   wishlist, addWishlist, removeWishlist, productReviews, canReviewProduct, saveReview, deleteReview,
   addRecentlyViewed, recentlyViewed, recommendations, createTicket, myTickets, myTicket, replyTicket,
   notifications, readNotification, readAllNotifications, subscriptions, toggleAutoRenew, wallet, referral,
-  createRefund, myRefunds, mySessions, revokeSession, activity, chatbotContext,
+  createRefund, myRefunds, mySessions, revokeSession, activity, chatbotContext, storeContext,
 } from '../controllers/engagementController.js';
 import {
   listPublicPackages,
@@ -22,6 +22,7 @@ const router = Router();
 router.get('/reviews/product/:productId', productReviews);
 router.get('/wallet/packages', listPublicPackages);
 router.get('/recommendations', authenticateOptionalUser, recommendations);
+router.get('/store-context', storeContext);
 
 router.use(authenticateUser);
 router.get('/wishlist', wishlist);

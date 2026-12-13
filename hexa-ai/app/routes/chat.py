@@ -119,11 +119,12 @@ async def chat(
     normalized_msg = re.sub(r"[^\w\s]", "", payload.message).strip().lower()
     is_trivial_greeting = normalized_msg in _TRIVIAL_GREETINGS and not payload.cartProductIds and not payload.guestViewProductIds
 
-    # Fetch authenticated account context and catalog recommendations concurrently.
+    # Fetch authenticated account context, public storefront DB summary, and recommendations concurrently.
     account_task = hexa_api.fetch_account_context(authorization)
     if is_trivial_greeting:
         account_context = await account_task
         search_fetched = []
+        store_context = None
     else:
         recs_task = hexa_api.fetch_recommendations(
             authorization=authorization,
@@ -131,7 +132,22 @@ async def chat(
             cart_product_ids=payload.cartProductIds,
             guest_view_product_ids=payload.guestViewProductIds,
         )
-        account_context, search_fetched = await asyncio.gather(account_task, recs_task)
+        if hasattr(hexa_api, "fetch_store_context"):
+            store_task = hexa_api.fetch_store_context()
+            account_context, search_fetched, store_context = await asyncio.gather(
+                account_task, recs_task, store_task
+            )
+        else:
+            account_context, search_fetched = await asyncio.gather(account_task, recs_task)
+            store_context = None
+
+    if store_context:
+        context_parts.append(
+            "Live HEXA Shop Storefront DB Context (Read-Only Sanitized Barrier — share active payment "
+            "method names, payment flow types, charge notes, and category links only; NEVER guess or "
+            "expose merchant account numbers, recipient numbers, bank branch details, or secrets):\n"
+            + json.dumps(store_context, ensure_ascii=False, default=str)
+        )
 
     if account_context:
         context_parts.append(

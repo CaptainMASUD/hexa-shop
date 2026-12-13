@@ -19,9 +19,10 @@ class FakeGeminiService:
 
 
 class FakeContextService:
-    def __init__(self, context=None, recommendations=None):
+    def __init__(self, context=None, recommendations=None, store_context=None):
         self.context = context
         self.recommendations = recommendations or []
+        self.store_context = store_context
         self.auth_headers = []
 
     async def fetch_account_context(self, authorization):
@@ -30,6 +31,9 @@ class FakeContextService:
 
     async def fetch_recommendations(self, **kwargs):
         return self.recommendations
+
+    async def fetch_store_context(self):
+        return self.store_context
 
 
 def make_settings(**overrides):
@@ -207,4 +211,31 @@ def test_chat_reports_actual_fallback_model_when_supported():
     response = client.post("/api/chat", json={"message": "Hello"})
     assert response.status_code == 200
     assert response.json()["model"] == "gemini-fallback-model"
+
+
+def test_chat_passes_sanitized_store_payment_methods_for_guest():
+    gemini = FakeGeminiService(reply="You can pay via bKash or Nagad at Checkout.")
+    store_context = {
+        "paymentMethods": [
+            {"name": "bKash", "slug": "bkash", "gatewayType": "manual", "accountType": "Personal"},
+            {"name": "Nagad", "slug": "nagad", "gatewayType": "manual", "accountType": "Merchant"},
+        ],
+        "walletCreditsSupported": True,
+        "categories": [],
+    }
+    app = create_app(
+        settings=make_settings(),
+        gemini_service=gemini,
+        hexa_api_service=FakeContextService(store_context=store_context),
+    )
+    client = TestClient(app)
+
+    response = client.post("/api/chat", json={"message": "what are the payment methods?"})
+
+    assert response.status_code == 200
+    assert response.json()["products"] == []
+    runtime_context = gemini.calls[0][2]
+    assert "Live HEXA Shop Storefront DB Context" in runtime_context
+    assert '"bKash"' in runtime_context
+    assert '"Nagad"' in runtime_context
 

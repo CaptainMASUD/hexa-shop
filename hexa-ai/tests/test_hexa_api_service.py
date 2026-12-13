@@ -83,3 +83,100 @@ async def test_fetch_account_context_returns_none_on_api_failure():
     await client.aclose()
 
     assert result is None
+
+
+@pytest.mark.asyncio
+async def test_fetch_store_context_enforces_payment_privacy_barrier():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v1/engagement/store-context"
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "data": {
+                    "paymentMethods": [
+                        {
+                            "_id": "pm1",
+                            "name": "bKash",
+                            "slug": "bkash",
+                            "gatewayType": "manual",
+                            "accountType": "Personal",
+                            "chargeNote": "No extra fee",
+                            "accountNumber": "01700000000",
+                            "accountName": "HEXA Owner",
+                            "branchName": "Dhaka",
+                            "instructions": "Send money to 01700000000",
+                            "qrCode": {"url": "https://cdn.test/qr.png"},
+                            "publicConfig": {"secret": "hidden"},
+                        }
+                    ],
+                    "walletCreditsSupported": True,
+                    "categories": [{"name": "Streaming", "slug": "streaming", "url": "/products?category=streaming"}],
+                },
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    service = HexaApiService(make_settings(), client=client)
+
+    result = await service.fetch_store_context()
+    await client.aclose()
+
+    assert result == {
+        "paymentMethods": [
+            {
+                "name": "bKash",
+                "slug": "bkash",
+                "gatewayType": "manual",
+                "accountType": "Personal",
+                "chargeNote": "No extra fee",
+            }
+        ],
+        "walletCreditsSupported": True,
+        "categories": [{"name": "Streaming", "slug": "streaming", "url": "/products?category=streaming"}],
+    }
+
+
+@pytest.mark.asyncio
+async def test_fetch_store_context_falls_back_to_payment_methods_with_barrier():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/engagement/store-context":
+            return httpx.Response(404, json={"message": "Not found"})
+        return httpx.Response(
+            200,
+            json={
+                "success": True,
+                "data": [
+                    {
+                        "_id": "pm2",
+                        "name": "Nagad",
+                        "slug": "nagad",
+                        "gatewayType": "manual",
+                        "accountType": "Merchant",
+                        "accountNumber": "01899999999",
+                        "instructions": "Private number",
+                        "active": True,
+                    },
+                    {"name": "Disabled Bank", "active": False},
+                ],
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    service = HexaApiService(make_settings(), client=client)
+
+    result = await service.fetch_store_context()
+    await client.aclose()
+
+    assert result == {
+        "paymentMethods": [
+            {
+                "name": "Nagad",
+                "slug": "nagad",
+                "gatewayType": "manual",
+                "accountType": "Merchant",
+            }
+        ],
+        "walletCreditsSupported": True,
+        "categories": [],
+    }

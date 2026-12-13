@@ -22,6 +22,7 @@ import { nextSequence } from '../services/sequenceService.js';
 import { ensureExpiryNotifications, createSubscriptionsForOrder } from '../services/subscriptionService.js';
 import { decryptJson } from '../utils/encryption.js';
 import { processTicketWithAi } from '../services/aiSupportService.js';
+import serverCache from '../utils/cache.js';
 
 const logActivity = (req, type, extra = {}) => ActivityLog.create({ user: req.user?._id || null, type, ipAddress: req.ip, ...extra }).catch(() => {});
 
@@ -305,6 +306,49 @@ export const revokeSession = asyncHandler(async (req,res)=>{ await Session.updat
 export const activity = asyncHandler(async (req,res)=>success(res,{data:await ActivityLog.find({user:req.user._id}).sort({createdAt:-1}).limit(100).lean()}));
 
 /**
+ * SAFE Public Storefront Context Endpoint (AI Privacy Barrier)
+ * Returns only strictly allowlisted public store metadata (active payment method names/types
+ * without merchant account numbers, QR codes, or internal instructions, plus active categories).
+ */
+export const storeContext = asyncHandler(async (_req, res) => {
+  const cacheKey = 'engagement:store_context';
+  const cached = serverCache.get(cacheKey);
+  if (cached) {
+    return success(res, { data: cached });
+  }
+
+  const [paymentMethods, categories] = await Promise.all([
+    PaymentMethod.find({ active: true })
+      .select('name slug gatewayType accountType chargeNote')
+      .sort({ displayOrder: 1, name: 1 })
+      .lean(),
+    Category.find({ status: 'active' })
+      .select('name slug')
+      .sort({ displayOrder: 1, name: 1 })
+      .lean(),
+  ]);
+
+  const data = {
+    paymentMethods: paymentMethods.map((p) => ({
+      name: p.name,
+      slug: p.slug,
+      gatewayType: p.gatewayType || 'manual',
+      accountType: p.accountType || p.gatewayType || 'manual',
+      ...(p.chargeNote ? { chargeNote: p.chargeNote } : {}),
+    })),
+    walletCreditsSupported: true,
+    categories: (categories || []).map((c) => ({
+      name: c.name,
+      slug: c.slug,
+      url: `/products?category=${c.slug}`,
+    })),
+  };
+
+  serverCache.set(cacheKey, data, 120, ['paymentMethods', 'categories']);
+  return success(res, { data });
+});
+
+/**
  * SAFE Chatbot Context Endpoint
  * Returns non-sensitive customer account summaries for the AI assistant without exposing any secrets,
  * passwords, PINs, license keys, delivery credentials, or tokens.
@@ -323,7 +367,7 @@ export const chatbotContext = asyncHandler(async (req, res) => {
       .limit(5)
       .lean(),
     PaymentMethod.find({ active: true })
-      .select('name accountType gatewayType')
+      .select('name slug gatewayType accountType chargeNote')
       .sort({ displayOrder: 1, name: 1 })
       .lean(),
     Category.find({ status: 'active' })
@@ -369,7 +413,10 @@ export const chatbotContext = asyncHandler(async (req, res) => {
       })),
       availablePaymentMethods: paymentMethods.map((p) => ({
         name: p.name,
-        type: p.accountType || p.gatewayType,
+        slug: p.slug,
+        gatewayType: p.gatewayType,
+        accountType: p.accountType || p.gatewayType,
+        ...(p.chargeNote ? { chargeNote: p.chargeNote } : {}),
       })),
       shoppingPreferences: {
         wishlist: wishlistSummaries,
