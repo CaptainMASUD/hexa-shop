@@ -196,13 +196,7 @@ export default function ProductCard({
       className="
         group
 
-        flex
-        h-full
-        flex-col
-
-        overflow-hidden
-
-        rounded-[18px]
+        flex h-full min-w-0 flex-col overflow-hidden rounded-[12px] sm:rounded-[18px]
 
         border
         border-[var(--hexa-border)]
@@ -224,7 +218,7 @@ export default function ProductCard({
         className="
           relative
 
-          aspect-[4/3]
+          aspect-[16/10] shrink-0 sm:aspect-[4/3]
 
           overflow-hidden
 
@@ -271,8 +265,7 @@ export default function ProductCard({
               icon={
                 HexagonIcon
               }
-              size={48}
-              strokeWidth={1.25}
+              size={48} strokeWidth={1.25} className="max-sm:h-8 max-sm:w-8"
             />
           </div>
         )}
@@ -288,29 +281,24 @@ export default function ProductCard({
             top-0
 
             flex
-            items-start
-            justify-between
-
-            p-3
+            items-start justify-between gap-1 p-1.5 sm:p-3
           "
         >
           {/* Badges */}
 
           <div
             className="
-              flex
-              flex-wrap
-              gap-1.5
+              flex min-w-0 flex-wrap gap-0.5 sm:gap-1.5
             "
           >
             {product.popular && (
-              <ProductBadge>
+              <ProductBadge className={hasSale || product.newArrival ? "hidden sm:inline-flex" : "inline-flex"}>
                 Popular
               </ProductBadge>
             )}
 
             {product.newArrival && (
-              <ProductBadge>
+              <ProductBadge className={hasSale ? "hidden sm:inline-flex" : "inline-flex"}>
                 New
               </ProductBadge>
             )}
@@ -322,12 +310,7 @@ export default function ProductCard({
 
                   bg-rose-500
 
-                  px-2.5
-                  py-1
-
-                  text-[10px]
-                  font-bold
-                  text-white
+                  px-1.5 py-0.5 text-[9px] font-bold leading-tight text-white sm:px-2.5 sm:py-1 sm:text-[10px]
                 "
               >
                 Sale
@@ -340,6 +323,7 @@ export default function ProductCard({
           <button
             type="button"
             onClick={favorite}
+            aria-pressed={isFavorited}
             aria-label={
               isFavorited
                 ? `Remove ${product.name} from wishlist`
@@ -351,10 +335,7 @@ export default function ProductCard({
                 : 'Add to Wishlist'
             }
             className={`
-              flex
-              h-9
-              w-9
-              transform-gpu
+              flex h-8 w-8 shrink-0 transform-gpu sm:h-9 sm:w-9
               items-center
               justify-center
               rounded-full
@@ -379,7 +360,7 @@ export default function ProductCard({
               }
               size={18}
               strokeWidth={isFavorited ? 2.4 : 1.8}
-              className={isFavorited ? 'fill-white text-white' : ''}
+              className={`max-sm:h-4 max-sm:w-4 ${isFavorited ? 'fill-white text-white' : ''}`}
             />
           </button>
         </div>
@@ -391,11 +372,7 @@ export default function ProductCard({
 
       <div
         className="
-          flex
-          flex-1
-          flex-col
-
-          p-5
+          flex min-w-0 flex-1 flex-col p-2 sm:p-5
         "
       >
         {/* Category + Rating */}
@@ -403,19 +380,12 @@ export default function ProductCard({
         <div
           className="
             flex
-            items-center
-            justify-between
-            gap-2
+            items-center justify-between gap-1 sm:gap-2
           "
         >
           <p
             className="
-              truncate
-
-              text-[10px]
-              font-bold
-              uppercase
-              tracking-[0.13em]
+              min-w-0 truncate text-[9px] font-bold uppercase tracking-[0.06em] sm:text-[10px] sm:tracking-[0.13em]
 
               text-purple-500
             "
@@ -429,21 +399,14 @@ export default function ProductCard({
             0 && (
             <span
               className="
-                flex
-                shrink-0
-                items-center
-                gap-1
-
-                text-xs
-                text-amber-500
+                flex shrink-0 items-center gap-0.5 text-[10px] text-amber-500 sm:gap-1 sm:text-xs
               "
             >
               <UIIcon
                 icon={
                   StarIcon
                 }
-                size={14}
-                strokeWidth={1.9}
+                size={14} strokeWidth={1.9} className="max-sm:h-3 max-sm:w-3"
               />
 
               <span
@@ -459,10 +422,7 @@ export default function ProductCard({
 
               <span
                 className="
-                  text-[var(--hexa-muted)]
-                "
-              >
-                (
+                  hidden text-[var(--hexa-muted)] sm:inline " > (
                 {
                   product.reviewCount
                 }
@@ -477,18 +437,12 @@ export default function ProductCard({
         <Link
           to={`/product/${product.slug}`}
           className="
-            group/title
-            block
+            group/title block min-w-0
           "
         >
           <h3
             className="
-              mt-2
-
-              line-clamp-1
-
-              text-lg
-              font-bold
+              mt-1 line-clamp-2 min-h-9 text-[13px] font-bold leading-[18px] sm:mt-2 sm:line-clamp-1 sm:min-h-0 sm:text-lg sm:leading-normal
               tracking-[-0.02em]
 
               text-[var(--hexa-text)]
@@ -507,12 +461,7 @@ export default function ProductCard({
 
         <p
           className="
-            mt-2
-
-            line-clamp-2
-            min-h-10
-
-            text-sm
+            mt-2 hidden min-h-10 text-sm sm:line-clamp-2
             font-normal
             leading-5
 
@@ -529,51 +478,34 @@ export default function ProductCard({
 
         <div
           className="
-            mt-auto
-
-            flex
-            items-end
-            justify-between
-            gap-4
-
-            pt-5
+            mt-auto grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-1 gap-y-1.5 pt-2 sm:gap-x-4 sm:gap-y-1.5 sm:pt-5
           "
         >
           {/* Price */}
 
           <div
             className="
-              min-w-0
+              col-start-1 row-start-2 min-w-0 sm:row-start-1
             "
           >
             <p
               className="
-                text-xs
-                font-normal
-
-                text-[var(--hexa-muted)]
+                text-[9px] font-normal leading-tight text-[var(--hexa-muted)] sm:text-xs sm:leading-normal
               "
             >
               {variants.length
-                ? 'Starting from'
+                ? <><span className="sm:hidden">From</span><span className="hidden sm:inline">Starting from</span></>
                 : 'Price'}
             </p>
 
             <div
               className="
-                mt-1
-
-                flex
-                flex-wrap
-                items-baseline
-                gap-2
+                flex min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0 sm:mt-1 sm:gap-2
               "
             >
               <span
                 className="
-                  text-2xl
-                  font-black
-                  tracking-[-0.03em]
+                  min-w-0 break-words text-[15px] font-black leading-tight tracking-[-0.03em] [overflow-wrap:anywhere] min-[390px]:text-[17px] sm:text-2xl sm:leading-normal
 
                   text-[var(--hexa-text)]
                 "
@@ -584,11 +516,7 @@ export default function ProductCard({
               {hasSale && (
                 <span
                   className="
-                    text-sm
-
-                    text-[var(--hexa-muted)]
-
-                    line-through
+                    min-w-0 break-words text-[9px] leading-tight text-[var(--hexa-muted)] line-through [overflow-wrap:anywhere] sm:text-sm sm:leading-normal
                   "
                 >
                   {format(
@@ -598,23 +526,17 @@ export default function ProductCard({
               )}
             </div>
 
-            {/* Stock */}
+          </div>
 
-            <div
+          {/* Stock: above the footer on mobile, below pricing on desktop. */}
+          <div
               className="
-                mt-1.5
-
-                flex
-                items-center
-                gap-1.5
+                col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-1 sm:col-span-1 sm:row-start-2 sm:gap-1.5
               "
             >
               <span
                 className={`
-                  h-1.5
-                  w-1.5
-
-                  rounded-full
+                  h-1.5 w-1.5 shrink-0 rounded-full
 
                   ${
                     stock > 0
@@ -626,10 +548,7 @@ export default function ProductCard({
 
               <p
                 className={`
-                  text-[11px]
-                  font-medium
-
-                  ${
+                  text-[10px] font-medium leading-tight sm:text-[11px] sm:leading-normal ${
                     stock > 0
                       ? 'text-emerald-500'
                       : 'text-rose-500'
@@ -640,7 +559,6 @@ export default function ProductCard({
                   ? `${stock} available`
                   : 'Out of stock'}
               </p>
-            </div>
           </div>
 
           {/* ============================================================= */}
@@ -649,10 +567,7 @@ export default function ProductCard({
 
           <div
             className="
-              flex
-              shrink-0
-              items-center
-              gap-2
+              col-start-2 row-start-2 flex shrink-0 items-center justify-end gap-1 self-end sm:row-span-2 sm:row-start-1 sm:gap-2
             "
           >
             {/* ADD TO CART */}
@@ -672,14 +587,7 @@ export default function ProductCard({
                   : 'Out of stock'
               }
               className="
-                flex
-                h-10
-                w-10
-                transform-gpu
-                items-center
-                justify-center
-
-                rounded-xl
+                flex h-8 w-7 shrink-0 transform-gpu items-center justify-center rounded-lg min-[390px]:w-8 sm:h-10 sm:w-10 sm:rounded-xl
 
                 border
                 border-[var(--hexa-border)]
@@ -709,8 +617,7 @@ export default function ProductCard({
                 icon={
                   ShoppingCart01Icon
                 }
-                size={19}
-                strokeWidth={1.8}
+                size={19} strokeWidth={1.8} className="max-sm:h-4 max-sm:w-4"
               />
             </button>
 
@@ -719,21 +626,7 @@ export default function ProductCard({
             <Link
               to={`/product/${product.slug}`}
               className="
-                flex
-                h-10
-                transform-gpu
-                items-center
-                justify-center
-
-                rounded-xl
-
-                bg-purple-600
-
-                px-4
-
-                text-[13px]
-                font-semibold
-                text-white
+                inline-flex h-8 shrink-0 transform-gpu items-center justify-center whitespace-nowrap rounded-lg bg-purple-600 px-2 text-[10px] font-semibold text-white min-[390px]:px-2.5 min-[390px]:text-[11px] sm:h-10 sm:rounded-xl sm:px-4 sm:text-[13px]
 
                 transition-[transform,background-color]
                 duration-150
@@ -760,10 +653,11 @@ export default function ProductCard({
 
 function ProductBadge({
   children,
+  className = "",
 }) {
   return (
     <span
-      className="
+      className={`
         rounded-full
 
         border
@@ -771,15 +665,10 @@ function ProductBadge({
 
         bg-black/45
 
-        px-2.5
-        py-1
+        px-1.5 py-0.5 text-[9px] font-semibold leading-tight text-white sm:px-2.5 sm:py-1 sm:text-[10px]
 
-        text-[10px]
-        font-semibold
-        text-white
-
-        backdrop-blur-md
-      "
+        backdrop-blur-md ${className}
+      `}
     >
       {children}
     </span>

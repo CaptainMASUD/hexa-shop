@@ -634,8 +634,8 @@ function ProductSection({ products = [], loading = false, kicker, title, link, r
   <section className="hexa-container py-12 sm:py-14">
    <SectionHead kicker={kicker} title={title} link={link} />
    {loading ? <CardsSkeleton /> : products.length ? (
-    <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.08 }} className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-     {products.map((product) => <motion.div key={product._id} variants={reveal}><ProductCard product={product} /></motion.div>)}
+    <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.08 }} className="mt-6 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+     {products.map((product) => <motion.div key={product._id} variants={reveal} className="min-w-0"><ProductCard product={product} /></motion.div>)}
     </motion.div>
    ) : <div className="mt-6"><EmptyState title="Nothing here yet" /></div>}
   </section>
@@ -718,8 +718,17 @@ function UIIcon({ icon, size = 18, strokeWidth = 1.7, className = '' }) {
 
 function CardsSkeleton() {
  return (
-  <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-   {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-[390px] animate-pulse rounded-[18px] border border-[var(--hexa-border)] bg-[var(--hexa-card)]" />)}
+  <div className="mt-6 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+   {Array.from({ length: 4 }).map((_, index) => <div key={index} className="min-w-0 animate-pulse overflow-hidden rounded-[12px] border border-[var(--hexa-border)] bg-[var(--hexa-card)] sm:h-[390px] sm:rounded-[18px]">
+    <div className="aspect-[16/10] bg-purple-500/[0.06] sm:hidden" />
+    <div className="space-y-2 p-2.5 sm:hidden">
+     <div className="h-2.5 w-2/5 rounded bg-purple-500/10" />
+     <div className="h-9 rounded bg-purple-500/[0.06]" />
+     <div className="h-5 w-3/5 rounded bg-purple-500/10" />
+     <div className="h-3 w-1/2 rounded bg-purple-500/[0.06]" />
+     <div className="flex gap-1.5"><div className="h-10 w-10 rounded-lg bg-purple-500/[0.06]" /><div className="h-10 flex-1 rounded-lg bg-purple-500/10" /></div>
+    </div>
+   </div>)}
   </div>
  )
 }
