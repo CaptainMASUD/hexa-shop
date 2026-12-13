@@ -486,10 +486,10 @@ function CategorySection({ categories, reduceMotion }) {
  return (
   <section className="hexa-container py-12 sm:py-14">
    <SectionHead kicker="Explore by category" title="Find the service you need faster" link="/products" />
-   <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.1 }} className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+   <motion.div variants={stagger} initial={reduceMotion ? false : 'hidden'} whileInView="visible" viewport={{ once: true, amount: 0.1 }} className="mt-6 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
     {categories.slice(0, 8).map((category) => (
      <motion.div key={category._id} variants={reveal} className="min-w-0">
-      <Link to={`/category/${category.slug}`} className="group relative block min-h-[235px] overflow-hidden rounded-[20px] border border-[var(--hexa-border)] bg-[var(--hexa-card)] transition-[border-color] duration-200 hover:border-purple-500/30">
+      <Link to={`/category/${category.slug}`} className="group relative block h-full min-h-[152px] overflow-hidden rounded-[14px] sm:min-h-[235px] sm:rounded-[20px] border border-[var(--hexa-border)] bg-[var(--hexa-card)] transition-[border-color] duration-200 hover:border-purple-500/30">
        {category.image?.url ? (
         <>
          <img src={optimizeImageUrl(category.image.url, 400)} alt={category.name} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full transform-gpu object-cover object-center brightness-[0.90] saturate-[1.02] transition-[transform,filter] duration-500 ease-out group-hover:scale-[1.025] group-hover:brightness-100 group-hover:saturate-[1.06]" />
@@ -503,10 +503,10 @@ function CategorySection({ categories, reduceMotion }) {
          <div className="absolute -bottom-16 -left-10 h-40 w-40 rounded-full bg-violet-500/[0.07] blur-3xl" />
         </>
        )}
-       <div className="relative z-10 flex min-h-[235px] flex-col justify-end p-5">
-        <h3 className={`text-[21px] font-semibold tracking-[-0.025em] ${category.image?.url ? 'text-white' : 'text-[var(--hexa-text)]'}`}>{category.name}</h3>
-        <span className={`mt-3 inline-flex w-fit items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] font-medium transition-[background-color,border-color,color] duration-150 ${category.image?.url ? 'border border-white/15 bg-white/10 text-white backdrop-blur-md group-hover:border-purple-300/30 group-hover:bg-purple-500/20' : 'border border-purple-500/15 bg-purple-500/[0.06] text-purple-500 group-hover:bg-purple-500/[0.10]'}`}>
-         Explore category <UIIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.9} className="transition-transform duration-150 group-hover:translate-x-0.5" />
+       <div className="relative z-10 flex min-h-[152px] flex-col justify-end p-3 sm:min-h-[235px] sm:p-5">
+        <h3 className={`break-words text-[15px] leading-tight sm:text-[21px] font-semibold tracking-[-0.025em] ${category.image?.url ? 'text-white' : 'text-[var(--hexa-text)]'}`}>{category.name}</h3>
+        <span className={`mt-2 inline-flex w-fit max-w-full items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] sm:mt-3 sm:gap-1.5 sm:rounded-xl sm:px-3 sm:py-2 sm:text-[13px] font-medium transition-[background-color,border-color,color] duration-150 ${category.image?.url ? 'border border-white/15 bg-white/10 text-white backdrop-blur-md group-hover:border-purple-300/30 group-hover:bg-purple-500/20' : 'border border-purple-500/15 bg-purple-500/[0.06] text-purple-500 group-hover:bg-purple-500/[0.10]'}`}>
+         <span className="sm:hidden">Explore</span><span className="hidden sm:inline">Explore category</span> <UIIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.9} className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5" />
         </span>
        </div>
       </Link>
