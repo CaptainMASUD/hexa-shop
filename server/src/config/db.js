@@ -20,8 +20,9 @@ export default async function connectDatabase() {
 
   cachedConnection = mongoose.connect(env.MONGODB_URL, {
     autoIndex: env.NODE_ENV !== 'production',
-    maxPoolSize: 10,
+    maxPoolSize: 20,
     minPoolSize: 0,
+    maxIdleTimeMS: 30000,
     serverSelectionTimeoutMS: 8000,
     socketTimeoutMS: 45000,
   }).then(async (conn) => {

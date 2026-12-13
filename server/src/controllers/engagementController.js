@@ -26,8 +26,11 @@ import { processTicketWithAi } from '../services/aiSupportService.js';
 const logActivity = (req, type, extra = {}) => ActivityLog.create({ user: req.user?._id || null, type, ipAddress: req.ip, ...extra }).catch(() => {});
 
 export const wishlist = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.user._id).populate({ path: 'wishlist', match: { status: 'active' }, populate: { path: 'category', select: 'name slug' } });
-  return success(res, { data: user.wishlist });
+  const user = await User.findById(req.user._id)
+    .select('wishlist')
+    .populate({ path: 'wishlist', match: { status: 'active' }, select: 'name slug thumbnail regularPrice salePrice currency productType variants allowUnlimitedStock stock', populate: { path: 'category', select: 'name slug' } })
+    .lean();
+  return success(res, { data: user?.wishlist || [] });
 });
 export const addWishlist = asyncHandler(async (req, res) => {
   const exists = await Product.exists({ _id: req.params.productId, status: 'active' }); if (!exists) throw new ApiError(404, 'Product not found');
@@ -163,7 +166,7 @@ export const addRecentlyViewed = asyncHandler(async (req, res) => {
   await logActivity(req, 'product_viewed', { product: product._id });
   return success(res, { message: 'View recorded' });
 });
-export const recentlyViewed = asyncHandler(async (req,res)=>{ const user=await User.findById(req.user._id).populate({path:'recentlyViewed.product',match:{status:'active'},populate:{path:'category',select:'name slug'}}); return success(res,{data:user.recentlyViewed.filter(x=>x.product)}); });
+export const recentlyViewed = asyncHandler(async (req,res)=>{ const user=await User.findById(req.user._id).select('recentlyViewed').populate({path:'recentlyViewed.product',match:{status:'active'},select:'name slug thumbnail regularPrice salePrice currency productType variants allowUnlimitedStock stock',populate:{path:'category',select:'name slug'}}).lean(); return success(res,{data:(user?.recentlyViewed||[]).filter(x=>x.product)}); });
 
 export const recommendations = asyncHandler(async (req, res) => {
   const cartProductIds = req.query.cartProductIds
@@ -215,29 +218,49 @@ export const replyTicket = asyncHandler(async (req, res) => {
 });
 
 export const notifications = asyncHandler(async (req,res)=>{
-  await ensureExpiryNotifications(req.user._id); if(req.user.role==='admin') await ensureAdminOperationalAlerts(); const q={ $and:[{ $or:[{user:req.user._id},{audience:'all'},{audience:req.user.role==='admin'?'admin':'user',user:null}]},{ $or:[{expiresAt:null},{expiresAt:{$exists:false}},{expiresAt:{$gt:new Date()}}]} ]};
+  await Promise.all([
+    ensureExpiryNotifications(req.user._id),
+    req.user.role==='admin' ? ensureAdminOperationalAlerts() : Promise.resolve(),
+  ]);
+  const q={ $and:[{ $or:[{user:req.user._id},{audience:'all'},{audience:req.user.role==='admin'?'admin':'user',user:null}]},{ $or:[{expiresAt:null},{expiresAt:{$exists:false}},{expiresAt:{$gt:new Date()}}]} ]};
   const data=await Notification.find(q).sort({createdAt:-1}).limit(50).lean(); const mapped=data.map(n=>({...n,read:(n.readBy||[]).some(id=>String(id)===String(req.user._id))})); return success(res,{data:mapped});
 });
 export const readNotification = asyncHandler(async (req,res)=>{ await Notification.updateOne({_id:req.params.id},{$addToSet:{readBy:req.user._id}}); return success(res,{message:'Notification read'}); });
 export const readAllNotifications = asyncHandler(async (req,res)=>{ await Notification.updateMany({$or:[{user:req.user._id},{audience:'all'},{audience:req.user.role==='admin'?'admin':'user',user:null}]},{$addToSet:{readBy:req.user._id}}); return success(res,{message:'Notifications read'}); });
 
 export const subscriptions = asyncHandler(async (req, res) => {
-  const userOrders = await Order.find({
-    user: req.user._id,
-    status: { $nin: ['cancelled', 'rejected', 'refunded'] },
-  }).select('+deliveries +deliveries.encryptedPayload').lean();
+  const [userOrders, initialSubs] = await Promise.all([
+    Order.find({
+      user: req.user._id,
+      status: { $nin: ['cancelled', 'rejected', 'refunded'] },
+    }).select('+deliveries +deliveries.encryptedPayload').lean(),
+    Subscription.find({ user: req.user._id })
+      .populate('product', 'name slug thumbnail status productType')
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
 
-  for (const ord of userOrders) {
-    await createSubscriptionsForOrder(ord).catch(() => {});
+  // Only inspect orders that haven't had subscription sync attempted yet
+  const existingOrderIds = new Set(initialSubs.map((s) => String(s.order)));
+  const unsyncedOrders = userOrders.filter((ord) => !existingOrderIds.has(String(ord._id)));
+
+  let createdAny = false;
+  if (unsyncedOrders.length) {
+    await Promise.all(unsyncedOrders.map((ord) => createSubscriptionsForOrder(ord).catch(() => {})));
+    createdAny = true;
   }
 
-  await Subscription.updateMany({ user: req.user._id, status: 'active', expiresAt: { $lt: new Date() } }, { $set: { status: 'expired' } });
-  await ensureExpiryNotifications(req.user._id);
+  await Promise.all([
+    Subscription.updateMany({ user: req.user._id, status: 'active', expiresAt: { $lt: new Date() } }, { $set: { status: 'expired' } }),
+    ensureExpiryNotifications(req.user._id),
+  ]);
 
-  const data = await Subscription.find({ user: req.user._id })
-    .populate('product', 'name slug thumbnail status productType')
-    .sort({ createdAt: -1 })
-    .lean();
+  const data = createdAny
+    ? await Subscription.find({ user: req.user._id })
+        .populate('product', 'name slug thumbnail status productType')
+        .sort({ createdAt: -1 })
+        .lean()
+    : initialSubs;
 
   const orderMap = new Map(userOrders.map((o) => [String(o._id), o]));
   const mapped = data.map((sub) => {
@@ -271,8 +294,8 @@ export const subscriptions = asyncHandler(async (req, res) => {
 });
 export const toggleAutoRenew = asyncHandler(async (req,res)=>{ const s=await Subscription.findOneAndUpdate({_id:req.params.id,user:req.user._id},{$set:{autoRenew:Boolean(req.body.autoRenew)}},{new:true}); if(!s) throw new ApiError(404,'Subscription not found'); return success(res,{message:'Renewal preference updated',data:s}); });
 
-export const wallet = asyncHandler(async (req,res)=>{ const user=await User.findById(req.user._id).select('walletBalance loyaltyPoints referralCode referralStats').lean(); const tx=await WalletTransaction.find({user:req.user._id}).sort({createdAt:-1}).limit(50).lean(); return success(res,{data:{...user,transactions:tx}}); });
-export const referral = asyncHandler(async (req,res)=>{ const user=await User.findById(req.user._id).select('referralCode referralStats walletBalance').lean(); const referred=await User.find({referredBy:req.user._id}).select('name createdAt').sort({createdAt:-1}).limit(50).lean(); return success(res,{data:{...user,referredUsers:referred}}); });
+export const wallet = asyncHandler(async (req,res)=>{ const [user, tx] = await Promise.all([User.findById(req.user._id).select('walletBalance loyaltyPoints referralCode referralStats').lean(), WalletTransaction.find({user:req.user._id}).sort({createdAt:-1}).limit(50).lean()]); return success(res,{data:{...user,transactions:tx}}); });
+export const referral = asyncHandler(async (req,res)=>{ const [user, referred] = await Promise.all([User.findById(req.user._id).select('referralCode referralStats walletBalance').lean(), User.find({referredBy:req.user._id}).select('name createdAt').sort({createdAt:-1}).limit(50).lean()]); return success(res,{data:{...user,referredUsers:referred}}); });
 
 export const createRefund = asyncHandler(async (req,res)=>{ const order=await Order.findOne({_id:req.body.orderId,user:req.user._id}); if(!order) throw new ApiError(404,'Order not found'); if(!['confirmed','processing','delivered'].includes(order.status)) throw new ApiError(409,'This order is not eligible for a refund request'); if(await RefundRequest.exists({order:order._id,status:{$in:['requested','reviewing','approved']}})) throw new ApiError(409,'A refund request already exists'); const refund=await RefundRequest.create({user:req.user._id,order:order._id,reason:req.body.reason,requestedAmount:Math.min(Number(req.body.amount||order.total),order.total)}); return success(res,{status:201,message:'Refund request submitted',data:refund}); });
 export const myRefunds = asyncHandler(async (req,res)=>success(res,{data:await RefundRequest.find({user:req.user._id}).populate('order','orderNumber total status').sort({createdAt:-1}).lean()}));

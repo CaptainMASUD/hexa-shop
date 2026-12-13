@@ -16,7 +16,7 @@ export const authenticateUser = asyncHandler(async (req, _res, next) => {
     throw new ApiError(401, 'Invalid or expired access token');
   }
   if (payload.type !== 'access') throw new ApiError(401, 'Invalid access token');
-  const user = await User.findById(payload.sub);
+  const user = await User.findById(payload.sub).select('-wishlist -recentlyViewed');
   if (!user || !user.isActive) throw new ApiError(401, 'Account is unavailable');
   req.user = user;
   next();
@@ -30,7 +30,7 @@ export const authenticateOptionalUser = asyncHandler(async (req, _res, next) => 
   try {
     const payload = jwt.verify(token, env.JWT_SECRET);
     if (payload.type === 'access') {
-      const user = await User.findById(payload.sub);
+      const user = await User.findById(payload.sub).select('-wishlist -recentlyViewed');
       if (user && user.isActive) {
         req.user = user;
       }

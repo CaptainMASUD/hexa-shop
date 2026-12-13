@@ -1,18 +1,29 @@
-import { api } from './client'
+import { api, getAccessToken } from './client'
 
 const cache = new Map()
 const inflight = new Map()
+
+const serializeParams = (params) => {
+  if (!params || typeof params !== 'object') return ''
+  const entries = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify(entries)
+}
 
 /**
  * Perform a cached GET request with automatic in-flight deduplication.
  * @param {string} url - API endpoint path
  * @param {object} [config={}] - Axios request config (params, headers, etc.)
  * @param {number} [ttlMs=60000] - Cache time-to-live in milliseconds (default: 60s)
+ * @param {boolean} [authScoped=false] - Scope cache key by current session presence
  * @returns {Promise<any>} The response body (response.data)
  */
-export async function cachedGet(url, config = {}, ttlMs = 60000) {
-  const serializedParams = config.params ? JSON.stringify(config.params) : ''
-  const key = `${url}?${serializedParams}`
+export async function cachedGet(url, config = {}, ttlMs = 60000, authScoped = false) {
+  const serializedParams = serializeParams(config.params)
+  const token = authScoped ? getAccessToken() : ''
+  const authKey = authScoped ? (token ? `:u:${token.slice(-12)}` : ':guest') : ''
+  const key = `${url}?${serializedParams}${authKey}`
   const now = Date.now()
 
   // 1. Check valid memory cache

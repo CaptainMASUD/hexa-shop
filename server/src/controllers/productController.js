@@ -24,10 +24,17 @@ const buildProductQuery = async (query, adminMode = false) => {
   }
   if (query.q) filter.$text = { $search: query.q };
   if (query.category) {
-    const category = mongoose.isValidObjectId(query.category)
-      ? await Category.findById(query.category).select('_id').lean()
-      : await Category.findOne({ slug: query.category }).select('_id').lean();
-    filter.category = category?._id || new mongoose.Types.ObjectId();
+    const rawCat = String(query.category).trim();
+    const catCacheKey = `category_lookup:${rawCat}`;
+    let categoryId = serverCache.get(catCacheKey);
+    if (categoryId === null) {
+      const category = mongoose.isValidObjectId(rawCat)
+        ? await Category.findById(rawCat).select('_id').lean()
+        : await Category.findOne({ slug: rawCat }).select('_id').lean();
+      categoryId = category?._id ? String(category._id) : '';
+      serverCache.set(catCacheKey, categoryId, 300, ['categories']);
+    }
+    filter.category = categoryId ? new mongoose.Types.ObjectId(categoryId) : new mongoose.Types.ObjectId();
   }
   const type = query.productType || query.type;
   if (type) filter.productType = type;
@@ -188,15 +195,25 @@ export const listAdminProducts = list(true);
 export const suggestions = asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (q.length < 2) return success(res, { data: [] });
+  const cacheKey = `products:suggestions:${q.toLowerCase()}`;
+  const cached = serverCache.get(cacheKey);
+  if (cached) return success(res, { data: cached });
+
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const data = await Product.find({ status: 'active', name: { $regex: `^${escaped}`, $options: 'i' } })
     .select('name slug thumbnail regularPrice salePrice productType')
     .limit(8)
     .lean();
+  serverCache.set(cacheKey, data, 60, ['products']);
   return success(res, { data });
 });
 
 export const getProduct = asyncHandler(async (req, res) => {
+  const key = String(req.params.slugOrId || '').trim().toLowerCase();
+  const cacheKey = `products:detail:${key}`;
+  const cached = serverCache.get(cacheKey);
+  if (cached) return success(res, { data: cached });
+
   const filter = mongoose.isValidObjectId(req.params.slugOrId)
     ? { _id: req.params.slugOrId, status: 'active' }
     : { slug: req.params.slugOrId, status: 'active' };
@@ -210,6 +227,7 @@ export const getProduct = asyncHandler(async (req, res) => {
       delete v.costPrice;
     });
   }
+  serverCache.set(cacheKey, product, 120, ['products']);
   return success(res, { data: product });
 });
 

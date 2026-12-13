@@ -178,6 +178,9 @@ productSchema.pre('validate', function syncPrices() {
 productSchema.set('toJSON', { virtuals: true });
 productSchema.index({ createdAt: -1, _id: -1 });
 productSchema.index({ status: 1, _id: -1 });
+productSchema.index({ status: 1, sortOrder: 1, createdAt: -1 });
+productSchema.index({ status: 1, soldQuantity: -1, createdAt: -1 });
+productSchema.index({ status: 1, name: 1 });
 productSchema.index({ status: 1, category: 1, createdAt: -1 });
 productSchema.index({ status: 1, featured: 1, createdAt: -1 });
 productSchema.index({ status: 1, popular: 1, soldQuantity: -1 });

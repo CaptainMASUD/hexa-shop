@@ -21,6 +21,7 @@ import { notifyUser, notifyAdmins } from '../services/notificationService.js';
 import { emitWebhook } from '../services/webhookService.js';
 import { sendAdminNewOrderEmail, sendCustomerOrderConfirmationEmail, sendCustomerOrderCompletedEmail } from '../services/emailService.js';
 import { paginateWithCursor } from '../utils/cursorPagination.js';
+import serverCache from '../utils/cache.js';
 
 const userOrderView = async (id, userId) => {
   const order = await Order.findOne({ _id: id, user: userId })
@@ -297,6 +298,7 @@ export const updatePaymentStatus = asyncHandler(async (req, res) => {
     await notifyUser(order.user, 'payment_verified', 'Payment verified', `${order.orderNumber} payment is verified and fulfillment has started.`, `/account/orders/${order._id}`);
   }
   await order.save();
+  serverCache.invalidateTags(['dashboard']);
   emitWebhook('order.payment_updated', { orderId: order._id, orderNumber: order.orderNumber, paymentStatus: status, status: order.status }).catch(() => {});
   await writeAudit(req, `payment_${status}`, 'Order', order._id, { orderNumber: order.orderNumber });
   return success(res, { message: `Payment marked ${status}`, data: order });
@@ -323,6 +325,7 @@ export const updateOrderStatus = asyncHandler(async (req, res) => {
     order.timeline.push({ event: `Order ${status}`, status, note: req.body.note, actor: req.user._id });
   }
   await order.save();
+  serverCache.invalidateTags(['dashboard']);
   emitWebhook('order.status_updated', { orderId: order._id, orderNumber: order.orderNumber, status }).catch(() => {});
   await writeAudit(req, 'order_status_changed', 'Order', order._id, { orderNumber: order.orderNumber, status });
   if (status !== 'delivered') await notifyUser(order.user, 'order_status', `Order ${status}`, `${order.orderNumber} is now ${status}.`, `/account/orders/${order._id}`);

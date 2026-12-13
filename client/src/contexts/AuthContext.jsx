@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { loginAdmin, loginUser, logoutUser, registerAdmin, registerUser, updateProfile as updateProfileApi, uploadAvatarApi, removeAvatarApi } from '../api/auth.api'
 import { refreshSessionApi, setAccessToken } from '../api/client'
+import { invalidateClientCache } from '../api/apiCache'
 
 const AuthContext = createContext(null)
 
@@ -42,7 +43,7 @@ export function AuthProvider({ children }) {
   }
   const adminRegister = async (payload) => { const session = await registerAdmin(payload); applySession(session); return session }
   const adminLogin = async (payload) => { const session = await loginAdmin(payload); applySession(session); return session }
-  const logout = async () => { try { await logoutUser() } finally { applySession(null) } }
+  const logout = async () => { try { await logoutUser() } finally { applySession(null); invalidateClientCache('/engagement/') } }
   const updateProfile = async (payload) => { const next = await updateProfileApi(payload); setUser(next); return next }
   const uploadAvatar = async (file) => { const next = await uploadAvatarApi(file); setUser(next); return next }
   const removeAvatar = async () => { const next = await removeAvatarApi(); setUser(next); return next }

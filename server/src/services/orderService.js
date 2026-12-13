@@ -18,6 +18,7 @@ import {
   inventoryItemKey,
 } from '../utils/commerce.js';
 import { validateDynamicCustomerInputs } from '../utils/dynamicFieldValidator.js';
+import serverCache from '../utils/cache.js';
 
 const activeWindowQuery = (now = new Date()) => ({
   $and: [
@@ -291,21 +292,22 @@ export const prepareOrder = async ({
   loyaltyPoints = 0,
   strict = true,
 }) => {
-  let method = null;
-  if (paymentMethodId) {
-    method = await PaymentMethod.findOne({ _id: paymentMethodId, active: true }).lean();
-  }
+  const [method, snapshot, activePromotions, user, settings] = await Promise.all([
+    paymentMethodId ? PaymentMethod.findOne({ _id: paymentMethodId, active: true }).lean() : Promise.resolve(null),
+    buildCartSnapshot({ cartItems, legacyBundleId: bundleId, strict }),
+    Promotion.find({
+      active: true,
+      deletedAt: null,
+      discountType: { $in: ['percent', 'fixed'] },
+      ...activeWindowQuery(),
+    }).lean(),
+    User.findById(userId).select('walletBalance loyaltyPoints').lean(),
+    getSettings(),
+  ]);
   if (!method && strict) {
     throw new ApiError(400, 'Selected payment method is unavailable');
   }
 
-  const snapshot = await buildCartSnapshot({ cartItems, legacyBundleId: bundleId, strict });
-  const activePromotions = await Promotion.find({
-    active: true,
-    deletedAt: null,
-    discountType: { $in: ['percent', 'fixed'] },
-    ...activeWindowQuery(),
-  }).lean();
   const promotionResult = calculatePromotionDiscount(activePromotions, snapshot.pricingLines);
   const promotionDiscount = promotionResult.discount;
 
@@ -317,9 +319,7 @@ export const prepareOrder = async ({
     couponInfo = { couponId: result.coupon._id, code: result.coupon.code, discount: Number(couponDiscount.toFixed(2)) };
   }
 
-  const user = await User.findById(userId).select('walletBalance loyaltyPoints').lean();
   if (!user) throw new ApiError(401, 'Account is unavailable');
-  const settings = await getSettings();
   const requestedPoints = Math.min(Math.max(0, Math.floor(Number(loyaltyPoints || 0))), user.loyaltyPoints || 0);
   const pointValue = Number(settings.loyalty?.pointValueBDT || 0);
   let pointsDiscount = Math.min(Math.max(0, snapshot.subtotal - couponDiscount - promotionDiscount), requestedPoints * pointValue);
@@ -440,6 +440,7 @@ export const reserveInventory = async (items, actorId = null) => {
         changedBy: actorId,
       });
     }
+    if (normalized.length) serverCache.invalidateTags(['products', 'home', 'dashboard']);
   } catch (error) {
     await releaseInventory(completed, actorId, null, 'Reservation rollback', { strict: false });
     throw error;
@@ -457,6 +458,7 @@ export const finalizeInventory = async (items) => {
     const result = await Product.updateOne(filter, update);
     if (result.modifiedCount !== 1) throw new ApiError(409, `Reserved stock for ${item.productName} is inconsistent`);
   }
+  if (items?.length) serverCache.invalidateTags(['products', 'home', 'dashboard']);
 };
 
 export const releaseInventory = async (items, actorId = null, orderId = null, reason = 'Order released', { strict = true } = {}) => {
@@ -509,5 +511,6 @@ export const releaseInventory = async (items, actorId = null, orderId = null, re
       changedBy: actorId,
     });
   }
+  if (items?.length) serverCache.invalidateTags(['products', 'home', 'dashboard']);
 };
 

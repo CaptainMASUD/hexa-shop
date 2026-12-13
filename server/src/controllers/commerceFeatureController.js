@@ -50,7 +50,7 @@ export const homeData = asyncHandler(async (_req, res) => {
       .lean(),
     Product.find({ status: 'active', popular: true })
       .select(PRODUCT_CARD_FIELDS)
-      .sort({ totalSales: -1, viewsCount: -1, createdAt: -1 })
+      .sort({ soldQuantity: -1, createdAt: -1 })
       .limit(8)
       .lean(),
     Banner.find({ active: true, ...activeWindow() })
@@ -90,7 +90,7 @@ export const homeData = asyncHandler(async (_req, res) => {
     settings,
   };
 
-  serverCache.set(cacheKey, result, 5 * 60 * 1000, ['home']);
+  serverCache.set(cacheKey, result, 300, ['home']);
   return success(res, { data: result });
 });
 
@@ -110,7 +110,7 @@ export const bundles = asyncHandler(async (req, res) => {
     .limit(30)
     .lean();
   const data = rows.filter((entry) => (entry.items || []).length > 1 && entry.items.every((item) => item.product && item.product.status === 'active'));
-  serverCache.set(cacheKey, data, 5 * 60 * 1000, ['bundles']);
+  serverCache.set(cacheKey, data, 300, ['bundles']);
   return success(res, { data });
 });
 
@@ -125,7 +125,7 @@ export const bundle = asyncHandler(async (req, res) => {
     .populate({ path: 'items.product', populate: { path: 'category', select: 'name slug' } })
     .lean();
   if (!data || !(data.items || []).every((item) => item.product && item.product.status === 'active')) throw new ApiError(404, 'Bundle not found');
-  serverCache.set(cacheKey, data, 5 * 60 * 1000, ['bundles']);
+  serverCache.set(cacheKey, data, 300, ['bundles']);
   return success(res, { data });
 });
 
@@ -143,7 +143,7 @@ export const promotions = asyncHandler(async (_req, res) => {
     .populate('bundle', 'name slug image regularPrice salePrice')
     .sort({ displayOrder: 1, createdAt: -1 })
     .lean();
-  serverCache.set(cacheKey, data, 5 * 60 * 1000, ['promotions']);
+  serverCache.set(cacheKey, data, 300, ['promotions']);
   return success(res, { data });
 });
 

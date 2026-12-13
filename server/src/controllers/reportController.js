@@ -5,6 +5,7 @@ import Category from '../models/Category.js';
 import WalletCreditPurchase from '../models/WalletCreditPurchase.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import { success } from '../utils/response.js';
+import serverCache from '../utils/cache.js';
 
 const dateFilter = (req) => {
   const createdAt = {};
@@ -18,6 +19,12 @@ const dateFilter = (req) => {
 };
 
 export const dashboard = asyncHandler(async (_req, res) => {
+  const cacheKey = 'admin:dashboard:summary';
+  const cached = serverCache.get(cacheKey);
+  if (cached) {
+    return success(res, { data: cached });
+  }
+
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
   const fourteenDaysAgo = new Date();
@@ -25,9 +32,7 @@ export const dashboard = asyncHandler(async (_req, res) => {
   fourteenDaysAgo.setHours(0, 0, 0, 0);
 
   const [
-    revenueAgg,
-    todayAgg,
-    monthAgg,
+    revenueSummaryAgg,
     orderCounts,
     customers,
     activeUsers,
@@ -40,14 +45,22 @@ export const dashboard = asyncHandler(async (_req, res) => {
     walletAgg,
     pendingPurchases,
   ] = await Promise.all([
-    Order.aggregate([{ $match: { 'payment.status': 'verified' } }, { $group: { _id: null, value: { $sum: '$total' } } }]),
-    Order.aggregate([{ $match: { 'payment.status': 'verified', createdAt: { $gte: today } } }, { $group: { _id: null, value: { $sum: '$total' } } }]),
-    Order.aggregate([{ $match: { 'payment.status': 'verified', createdAt: { $gte: monthStart } } }, { $group: { _id: null, value: { $sum: '$total' } } }]),
+    Order.aggregate([
+      { $match: { 'payment.status': 'verified' } },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: '$total' },
+          revenueToday: { $sum: { $cond: [{ $gte: ['$createdAt', today] }, '$total', 0] } },
+          revenueThisMonth: { $sum: { $cond: [{ $gte: ['$createdAt', monthStart] }, '$total', 0] } },
+        },
+      },
+    ]),
     Order.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     User.countDocuments({ role: 'user' }),
     User.countDocuments({ role: 'user', isActive: true }),
-    Product.find({ status: { $ne: 'archived' } }).select('name stock lowStockThreshold variants thumbnail price').lean(),
-    Order.find().select('orderNumber customer total status payment.status createdAt items').sort({ createdAt: -1 }).limit(8).lean(),
+    Product.find({ status: { $ne: 'archived' } }).select('stock lowStockThreshold variants.stock variants.active').lean(),
+    Order.find().select('orderNumber customer.name total status payment.status createdAt items.productName items.quantity').sort({ createdAt: -1 }).limit(8).lean(),
     User.find({ role: 'user' }).select('name email avatar createdAt walletBalance').sort({ createdAt: -1 }).limit(6).lean(),
     Order.aggregate([
       { $match: { 'payment.status': 'verified', createdAt: { $gte: fourteenDaysAgo } } },
@@ -101,11 +114,12 @@ export const dashboard = asyncHandler(async (_req, res) => {
 
   const totalStock = (product) => product.variants?.length ? product.variants.reduce((sum, v) => sum + (v.active ? v.stock : 0), 0) : product.stock;
   const statusCounts = Object.fromEntries(orderCounts.map((item) => [item._id, item.count]));
+  const revSummary = revenueSummaryAgg[0] || {};
 
-  return success(res, { data: {
-    totalRevenue: revenueAgg[0]?.value || 0,
-    revenueToday: todayAgg[0]?.value || 0,
-    revenueThisMonth: monthAgg[0]?.value || 0,
+  const dashboardData = {
+    totalRevenue: revSummary.totalRevenue || 0,
+    revenueToday: revSummary.revenueToday || 0,
+    revenueThisMonth: revSummary.revenueThisMonth || 0,
     totalOrders: Object.values(statusCounts).reduce((sum, value) => sum + value, 0),
     orderStatus: statusCounts,
     totalCustomers: customers,
@@ -123,7 +137,10 @@ export const dashboard = asyncHandler(async (_req, res) => {
       totalLoyaltyPoints: walletAgg[0]?.totalPoints || 0,
       pendingPurchasesCount: pendingPurchases,
     },
-  } });
+  };
+
+  serverCache.set(cacheKey, dashboardData, 30, ['dashboard']);
+  return success(res, { data: dashboardData });
 });
 
 export const salesReport = asyncHandler(async (req, res) => {

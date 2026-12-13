@@ -145,10 +145,11 @@ const orderSchema = new mongoose.Schema({
 orderSchema.index({ createdAt: -1, _id: -1 });
 orderSchema.index({ user: 1, _id: -1 });
 orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ user: 1, status: 1, createdAt: -1 });
 orderSchema.index({ status: 1, _id: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 orderSchema.index({ 'payment.status': 1, _id: -1 });
-orderSchema.index({ 'payment.status': 1, createdAt: -1 });
+orderSchema.index({ 'payment.status': 1, createdAt: -1, total: 1 });
 orderSchema.index({ 'payment.methodId': 1, 'payment.transactionId': 1 }, { unique: true });
 
 export default mongoose.model('Order', orderSchema);
