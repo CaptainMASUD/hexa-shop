@@ -71,11 +71,13 @@ export const rotateRefreshToken = async (rawToken, requestMeta = {}) => {
     if (elapsed < REUSE_GRACE_PERIOD_MS && current.rotatedTo) {
       const activeSession = await Session.findById(current.rotatedTo);
       if (activeSession && !activeSession.revokedAt && activeSession.expiresAt > new Date()) {
+        // Do NOT return the already-revoked rawToken to overwrite the browser's newer rotated cookie/token.
         return {
           accessToken: signAccessToken(user),
-          refreshToken: rawToken,
+          refreshToken: null,
           expiresAt: activeSession.expiresAt,
           session: activeSession,
+          isGraceReuse: true,
           user,
         };
       }

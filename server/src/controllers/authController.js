@@ -17,7 +17,14 @@ const requestMeta = (req) => ({ ipAddress: req.ip, userAgent: req.get('user-agen
 const sendAuth = async (req, res, user, message = 'Signed in successfully') => {
   const tokens = await createSessionTokens(user, requestMeta(req));
   setRefreshCookie(res, tokens.refreshToken, tokens.expiresAt);
-  return success(res, { message, data: { user: user.toPublicJSON(), accessToken: tokens.accessToken } });
+  return success(res, {
+    message,
+    data: {
+      user: user.toPublicJSON(),
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    },
+  });
 };
 
 export const register = asyncHandler(async (req, res) => {
@@ -299,7 +306,7 @@ export const adminLogin = asyncHandler(async (req, res) => {
 });
 
 export const refresh = asyncHandler(async (req, res) => {
-  const token = getRefreshCookie(req);
+  const token = getRefreshCookie(req) || req.body?.refreshToken || req.get('x-refresh-token') || '';
   if (!token) {
     return res.status(200).json({
       success: true,
@@ -308,12 +315,22 @@ export const refresh = asyncHandler(async (req, res) => {
     });
   }
   const rotated = await rotateRefreshToken(token, requestMeta(req));
-  setRefreshCookie(res, rotated.refreshToken, rotated.expiresAt);
-  return success(res, { message: 'Session refreshed', data: { user: rotated.user.toPublicJSON(), accessToken: rotated.accessToken } });
+  if (rotated.refreshToken && !rotated.isGraceReuse) {
+    setRefreshCookie(res, rotated.refreshToken, rotated.expiresAt);
+  }
+  const payload = {
+    user: rotated.user.toPublicJSON(),
+    accessToken: rotated.accessToken,
+  };
+  if (rotated.refreshToken && !rotated.isGraceReuse) {
+    payload.refreshToken = rotated.refreshToken;
+  }
+  return success(res, { message: 'Session refreshed', data: payload });
 });
 
 export const logout = asyncHandler(async (req, res) => {
-  await revokeRefreshToken(getRefreshCookie(req));
+  const token = getRefreshCookie(req) || req.body?.refreshToken || req.get('x-refresh-token') || '';
+  await revokeRefreshToken(token);
   clearRefreshCookie(res);
   return success(res, { message: 'Signed out successfully' });
 });

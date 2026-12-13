@@ -1,16 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { loginAdmin, loginUser, logoutUser, registerAdmin, registerUser, updateProfile as updateProfileApi, uploadAvatarApi, removeAvatarApi } from '../api/auth.api'
-import { refreshSessionApi, setAccessToken } from '../api/client'
+import { getAccessToken, getRefreshToken, getStoredUser, persistSession, refreshSessionApi, setStoredUser } from '../api/client'
 import { invalidateClientCache } from '../api/apiCache'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [user, setUser] = useState(() => {
+    const cachedUser = getStoredUser()
+    return cachedUser && (getAccessToken() || getRefreshToken()) ? cachedUser : null
+  })
+  const [loading, setLoading] = useState(() => {
+    const cachedUser = getStoredUser()
+    return !(cachedUser && (getAccessToken() || getRefreshToken()))
+  })
 
   const applySession = useCallback((session) => {
-    setAccessToken(session?.accessToken || '')
+    persistSession(session)
     setUser(session?.user || null)
   }, [])
 
@@ -22,7 +28,10 @@ export function AuthProvider({ children }) {
       if (active) applySession(null)
     }).finally(() => active && setLoading(false))
 
-    const refreshed = (event) => active && applySession(event.detail)
+    const refreshed = (event) => {
+      if (!active) return
+      if (event.detail?.user) setUser(event.detail.user)
+    }
     const expired = () => active && applySession(null)
     window.addEventListener('hexa:session-refreshed', refreshed)
     window.addEventListener('hexa:session-expired', expired)
@@ -42,11 +51,17 @@ export function AuthProvider({ children }) {
     return res
   }
   const adminRegister = async (payload) => { const session = await registerAdmin(payload); applySession(session); return session }
-  const adminLogin = async (payload) => { const session = await loginAdmin(payload); applySession(session); return session }
+  const adminLogin = async (payload) => {
+    const session = await loginAdmin(payload)
+    if (!session?.requires2FA && session?.accessToken) {
+      applySession(session)
+    }
+    return session
+  }
   const logout = async () => { try { await logoutUser() } finally { applySession(null); invalidateClientCache('/engagement/') } }
-  const updateProfile = async (payload) => { const next = await updateProfileApi(payload); setUser(next); return next }
-  const uploadAvatar = async (file) => { const next = await uploadAvatarApi(file); setUser(next); return next }
-  const removeAvatar = async () => { const next = await removeAvatarApi(); setUser(next); return next }
+  const updateProfile = async (payload) => { const next = await updateProfileApi(payload); setStoredUser(next); setUser(next); return next }
+  const uploadAvatar = async (file) => { const next = await uploadAvatarApi(file); setStoredUser(next); setUser(next); return next }
+  const removeAvatar = async () => { const next = await removeAvatarApi(); setStoredUser(next); setUser(next); return next }
 
   const value = { user, loading, isAuthenticated: Boolean(user), isAdmin: user?.role === 'admin', login, register, adminRegister, adminLogin, logout, updateProfile, uploadAvatar, removeAvatar, setUser }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
