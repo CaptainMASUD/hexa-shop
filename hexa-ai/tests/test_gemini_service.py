@@ -107,7 +107,35 @@ async def test_generate_reply_with_meta_reports_fallback_model():
     service = GeminiService(make_settings(GEMINI_MODEL="primary-bad"), client=FallbackClient())
     text, used_model = await service.generate_reply_with_meta("Hello", [], None)
     assert text == "Recovered answer"
-    assert used_model == "gemini-3.6-flash"
+    assert used_model == "gemini-3.5-flash-lite"
+
+
+@pytest.mark.asyncio
+async def test_generate_reply_deprioritizes_slow_or_failing_primary_after_failure():
+    class FlakyModels:
+        def __init__(self):
+            self.calls = []
+
+        def generate_content(self, **kwargs):
+            self.calls.append(kwargs["model"])
+            if kwargs["model"] == "slow-bad":
+                raise TimeoutError("timed out")
+            return FakeResponse("Fast answer")
+
+    class FlakyClient:
+        def __init__(self):
+            self.models = FlakyModels()
+
+    service = GeminiService(make_settings(GEMINI_MODEL="slow-bad"), client=FlakyClient())
+    text1, model1 = await service.generate_reply_with_meta("First", [], None)
+    assert text1 == "Fast answer"
+    assert model1 == "gemini-3.5-flash-lite"
+
+    # Second call should skip slow-bad during cooldown and hit gemini-3.5-flash-lite immediately
+    text2, model2 = await service.generate_reply_with_meta("Second", [], None)
+    assert text2 == "Fast answer"
+    assert model2 == "gemini-3.5-flash-lite"
+    assert service._client.models.calls == ["slow-bad", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
 
 
 @pytest.mark.asyncio

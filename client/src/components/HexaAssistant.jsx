@@ -2,27 +2,24 @@ import { useState, useEffect, useRef } from 'react'
 import { useLocation, Link } from 'react-router-dom'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
-  AiChat02Icon,
   Cancel01Icon,
-  ChatBotIcon,
   RefreshIcon,
   SentIcon,
   ShieldCheckIcon,
-  SparklesIcon,
   ArrowRight01Icon,
   ShoppingBag01Icon,
 } from '@hugeicons/core-free-icons'
 import { sendChatMessage } from '../api/chatbot.api'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
-import BrandLogo from './BrandLogo'
 import RichMessage from './RichMessage'
+import hexaAgentIcon from '../assets/hexa-agent-icon.png'
 
 const INITIAL_GREETING = {
   id: 'init-greeting',
   role: 'model',
   content:
-    'Hi! I am the **HEXA Assistant**, your AI helper for digital products, personalized recommendations, wallet credits, and subscriptions. How can I assist you today?',
+    "Hey! Welcome to **HEXA Shop** — I'm your personal shopping & support agent. Looking for a subscription, game top-up, or need a hand with an order?",
   timestamp: new Date(),
 }
 
@@ -95,7 +92,7 @@ export default function HexaAssistant() {
       ...INITIAL_GREETING,
       id: `greeting-${Date.now()}`,
       content: isAuthenticated
-        ? `Hi **${user?.name || 'there'}**! How can I assist you with personalized product recommendations, available plans, or orders today?`
+        ? `Hey **${user?.name?.split(' ')[0] || 'there'}**! Good to see you — what can I help you track down or sort out today?`
         : INITIAL_GREETING.content,
       timestamp: new Date(),
     }
@@ -156,19 +153,21 @@ export default function HexaAssistant() {
         role: 'model',
         content:
           response?.message ||
-          "I'm here to help with your HEXA Shop questions. Please let me know what you need!",
+          "I'm right here — tell me what you're looking for at HEXA Shop and I'll sort you out!",
         products: Array.isArray(response?.products) ? response.products : [],
         timestamp: new Date(),
       }
 
       setMessages((prev) => [...prev, botReply])
     } catch (err) {
-      let errorMessage = 'The HEXA Assistant is temporarily unreachable. Please check that the AI service is running or try again shortly.'
+      let errorMessage = 'Sorry, I stepped away for a moment — our support agent service is temporarily unreachable. Please try again shortly.'
       const detail = err?.response?.data?.detail
       if (typeof detail === 'string') {
         errorMessage = detail
       } else if (Array.isArray(detail) && detail.length > 0) {
         errorMessage = detail.map((d) => (typeof d === 'string' ? d : d?.msg || 'Validation error')).join(', ')
+      } else if (err?.code === 'ECONNABORTED' || String(err?.message || '').toLowerCase().includes('timeout')) {
+        errorMessage = 'That took a bit longer than usual — tap Retry and I will pick it right back up.'
       } else if (typeof err?.response?.data?.message === 'string') {
         errorMessage = err.response.data.message
       } else if (err?.message) {
@@ -205,18 +204,26 @@ export default function HexaAssistant() {
           {/* Header */}
           <div className="flex items-center justify-between border-b border-gray-200 dark:border-white/10 bg-gradient-to-r from-purple-500/10 via-purple-500/5 to-indigo-500/10 dark:from-purple-950/40 dark:via-[#11101a] dark:to-indigo-950/30 px-4 py-3.5">
             <div className="flex items-center gap-2.5">
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-purple-500/30 bg-purple-500/10 p-1 shadow-sm">
-                <BrandLogo variant="icon" size="sm" />
+              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
+                <img
+                  src={hexaAgentIcon}
+                  alt="HEXA Agent"
+                  className="h-10 w-10 object-contain drop-shadow-[0_2px_8px_rgba(124,58,237,0.35)] select-none"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white dark:border-[#11101a] bg-emerald-500"
+                />
               </div>
               <div>
                 <div className="flex items-center gap-1.5">
-                  <h3 className="font-bold text-sm text-gray-900 dark:text-white">HEXA Assistant</h3>
-                  <span className="rounded-md bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
-                    AI
+                  <h3 className="font-bold text-sm text-gray-900 dark:text-white">HEXA Concierge</h3>
+                  <span className="rounded-md bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
+                    Agent
                   </span>
                 </div>
                 <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                  Store support, product search & plans
+                  Live shopping & support specialist
                 </p>
               </div>
             </div>
@@ -245,7 +252,7 @@ export default function HexaAssistant() {
           <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/5 bg-gray-50 dark:bg-[#12111d] px-3.5 py-1.5 text-[11px]">
             <span className="flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
               <HugeiconsIcon icon={ShieldCheckIcon} size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>Safe AI — Verified catalog & protected credentials</span>
+              <span>Direct HEXA Specialist — Verified catalog & secure account</span>
             </span>
             {isAuthenticated ? (
               <span className="font-semibold text-purple-700 dark:text-purple-300 truncate max-w-[120px]">
@@ -264,9 +271,11 @@ export default function HexaAssistant() {
                 className={`flex gap-2.5 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 {msg.role === 'model' && (
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-500/20 dark:bg-purple-500/15 dark:text-purple-400 mt-0.5 shadow-xs">
-                    <HugeiconsIcon icon={ChatBotIcon} size={15} />
-                  </div>
+                  <img
+                    src={hexaAgentIcon}
+                    alt="HEXA Agent"
+                    className="h-7 w-7 shrink-0 object-contain mt-0.5 drop-shadow-xs select-none"
+                  />
                 )}
 
                 <div
@@ -409,9 +418,11 @@ export default function HexaAssistant() {
 
             {loading && (
               <div className="flex items-center gap-2.5 justify-start">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-500/20 dark:bg-purple-500/15 dark:text-purple-400">
-                  <HugeiconsIcon icon={ChatBotIcon} size={15} />
-                </div>
+                <img
+                  src={hexaAgentIcon}
+                  alt="HEXA Agent"
+                  className="h-7 w-7 shrink-0 object-contain drop-shadow-xs select-none"
+                />
                 <div className="rounded-2xl rounded-bl-xs border border-gray-200 bg-white dark:border-white/10 dark:bg-[#181724] px-4 py-3 text-purple-600 dark:text-purple-400">
                   <div className="flex items-center gap-1.5">
                     <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-purple-600 dark:bg-purple-400" />
@@ -493,12 +504,12 @@ export default function HexaAssistant() {
             }}
             className="group/tooltip hidden sm:flex items-center gap-2.5 rounded-2xl border border-purple-200/80 dark:border-purple-500/25 bg-white/95 dark:bg-[#0d0c15]/95 backdrop-blur-xl text-gray-800 dark:text-gray-100 pl-3 pr-2 py-2 text-xs font-medium shadow-[0_8px_24px_rgba(0,0,0,0.12)] dark:shadow-[0_8px_28px_rgba(0,0,0,0.45)] hover:border-purple-500/40 hover:scale-[1.015] active:scale-[0.99] transition-all duration-200 cursor-pointer select-none"
           >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
-              <HugeiconsIcon icon={SparklesIcon} size={13} />
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center">
+              <img src={hexaAgentIcon} alt="" className="h-6 w-6 object-contain select-none" />
             </span>
             <span className="text-[12px] font-normal leading-tight text-gray-600 dark:text-gray-300">
-              Looking for a subscription? Chat with{' '}
-              <strong className="font-semibold text-purple-600 dark:text-purple-400">HEXA AI</strong>
+              Need help picking a plan? Talk to a{' '}
+              <strong className="font-semibold text-purple-600 dark:text-purple-400">HEXA Agent</strong>
             </span>
             <button
               type="button"
@@ -520,17 +531,38 @@ export default function HexaAssistant() {
             setIsOpen((prev) => !prev)
             setShowTooltip(false)
           }}
-          aria-label="Open HEXA Assistant Chat"
-          className="group relative flex h-14 w-14 items-center justify-center rounded-full border border-purple-400/40 bg-gradient-to-tr from-purple-700 via-purple-600 to-indigo-600 text-white shadow-xl shadow-purple-900/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer"
+          aria-label={isOpen ? 'Close HEXA Agent Chat' : 'Open HEXA Agent Chat'}
+          className={
+            isOpen
+              ? 'group relative flex h-14 w-14 items-center justify-center rounded-full border border-purple-400/40 bg-gradient-to-tr from-purple-700 via-purple-600 to-indigo-600 text-white shadow-xl shadow-purple-900/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer'
+              : 'group relative flex h-16 w-16 items-center justify-center rounded-2xl bg-transparent hover:scale-110 active:scale-95 transition-all duration-200 cursor-pointer focus:outline-none'
+          }
         >
           {/* Ambient Glow Pulse */}
-          <span className="absolute -inset-1 rounded-full bg-purple-500/30 blur-sm group-hover:bg-purple-500/50 transition" />
+          <span
+            aria-hidden="true"
+            className={
+              isOpen
+                ? 'absolute -inset-1 rounded-full bg-purple-500/30 blur-sm group-hover:bg-purple-500/50 transition'
+                : 'absolute inset-1 rounded-full bg-gradient-to-tr from-cyan-500/35 via-purple-500/35 to-indigo-500/35 blur-md opacity-80 group-hover:opacity-100 transition'
+            }
+          />
 
           <div className="relative flex items-center justify-center">
             {isOpen ? (
               <HugeiconsIcon icon={Cancel01Icon} size={22} className="transition-transform duration-200 rotate-90 group-hover:rotate-180" />
             ) : (
-              <HugeiconsIcon icon={AiChat02Icon} size={24} className="transition-transform group-hover:scale-110" />
+              <>
+                <img
+                  src={hexaAgentIcon}
+                  alt="HEXA Agent"
+                  className="h-[60px] w-[60px] object-contain drop-shadow-[0_8px_18px_rgba(91,33,182,0.45)] transition-transform duration-200 group-hover:-translate-y-0.5 select-none"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-[#0c0c12] bg-emerald-500 shadow-sm"
+                />
+              </>
             )}
           </div>
         </button>

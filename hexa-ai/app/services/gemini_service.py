@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Any
 
 from app.config import Settings
@@ -13,8 +14,14 @@ from app.services.hexa_api_service import sanitize_context
 
 logger = logging.getLogger(__name__)
 
-# Resilient fallback models in order of priority
-_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.7-flash"]
+# Resilient fallback models prioritized by lowest latency and availability
+_FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3.1-flash-lite",
+    "gemini-3.6-flash",
+]
+_UNHEALTHY_COOLDOWN_SECONDS = 300.0
 
 _VALID_SENTIMENTS = {"neutral", "satisfied", "confused", "frustrated", "urgent"}
 _SENTIMENT_ALIASES = {
@@ -96,6 +103,7 @@ class GeminiService:
         self.settings = settings
         self._client = client
         self._types = None
+        self._unhealthy_until: dict[str, float] = {}
 
     def _get_client(self) -> Any:
         if not self.settings.gemini_api_key.strip():
@@ -109,18 +117,32 @@ class GeminiService:
                 raise GeminiConfigurationError(
                     "google-genai is not installed. Run pip install -r requirements.txt"
                 ) from exc
-            self._client = genai.Client(api_key=self.settings.gemini_api_key)
+            timeout_ms = max(2000, int(getattr(self.settings, "gemini_timeout_seconds", 12.0) * 1000))
+            self._client = genai.Client(
+                api_key=self.settings.gemini_api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms),
+            )
             self._types = types
 
         return self._client
 
     def _model_candidates(self) -> list[str]:
-        models_to_try: list[str] = []
+        all_candidates: list[str] = []
         for m in [self.settings.gemini_model, *_FALLBACK_MODELS]:
             clean_m = m.strip()
-            if clean_m and clean_m not in models_to_try:
-                models_to_try.append(clean_m)
-        return models_to_try
+            if clean_m and clean_m not in all_candidates:
+                all_candidates.append(clean_m)
+
+        now = time.monotonic()
+        healthy = [m for m in all_candidates if self._unhealthy_until.get(m, 0.0) <= now]
+        unhealthy = [m for m in all_candidates if m not in healthy]
+        return healthy + unhealthy
+
+    def _mark_unhealthy(self, model_name: str) -> None:
+        self._unhealthy_until[model_name] = time.monotonic() + _UNHEALTHY_COOLDOWN_SECONDS
+
+    def _mark_healthy(self, model_name: str) -> None:
+        self._unhealthy_until.pop(model_name, None)
 
     async def generate_reply_with_meta(
         self,
@@ -160,32 +182,39 @@ class GeminiService:
             }
 
         last_exception: Exception | None = None
+        per_call_timeout = float(getattr(self.settings, "gemini_timeout_seconds", 12.0)) + 1.0
 
         for model_name in self._model_candidates():
             try:
-                response = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=contents,
-                    config=config,
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        client.models.generate_content,
+                        model=model_name,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=per_call_timeout,
                 )
 
                 text = getattr(response, "text", None)
                 if isinstance(text, str) and text.strip():
+                    self._mark_healthy(model_name)
                     return text.strip(), model_name
 
                 logger.warning("Gemini model %s returned empty text, trying fallback...", model_name)
+                self._mark_unhealthy(model_name)
             except GeminiConfigurationError:
                 raise
             except Exception as exc:
                 last_exception = exc
+                self._mark_unhealthy(model_name)
                 logger.warning(
                     "Gemini model %s failed with %s (%s). Attempting fallback if available...",
                     model_name,
                     type(exc).__name__,
                     str(exc).splitlines()[0] if str(exc) else "No message",
                 )
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(0.1)
 
         raise GeminiProviderError(
             f"All Gemini models failed. Last error: {last_exception}"
@@ -270,14 +299,18 @@ class GeminiService:
 
         last_exception: Exception | None = None
         saw_invalid_json_model: str | None = None
+        per_call_timeout = float(getattr(self.settings, "gemini_timeout_seconds", 12.0)) + 3.0
 
         for model_name in self._model_candidates():
             try:
-                response = await asyncio.to_thread(
-                    client.models.generate_content,
-                    model=model_name,
-                    contents=contents,
-                    config=config,
+                response = await asyncio.wait_for(
+                    asyncio.to_thread(
+                        client.models.generate_content,
+                        model=model_name,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=per_call_timeout,
                 )
 
                 text = getattr(response, "text", None)
@@ -321,6 +354,7 @@ class GeminiService:
                 if not reply_to_user:
                     reply_to_user = "Thank you for reaching out. We have logged your support request and our team is reviewing it."
 
+                self._mark_healthy(model_name)
                 return TicketAgentResponse(
                     success=True,
                     can_handle=can_handle,
@@ -335,13 +369,14 @@ class GeminiService:
                 raise
             except Exception as exc:
                 last_exception = exc
+                self._mark_unhealthy(model_name)
                 logger.warning(
                     "Gemini support agent call failed on %s: %s (%s). Attempting fallback...",
                     model_name,
                     type(exc).__name__,
                     str(exc).splitlines()[0] if str(exc) else "No message",
                 )
-                await asyncio.sleep(0.3)
+                await asyncio.sleep(0.1)
 
         if saw_invalid_json_model and last_exception is None:
             # Never leak raw malformed/truncated JSON to the customer; safely escalate to admin.
