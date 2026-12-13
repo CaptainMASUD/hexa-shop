@@ -984,10 +984,12 @@ export default function ProductsPage() {
                       mt-4
 
                       grid
-                      gap-4
+                      grid-cols-2
+                      gap-2.5
 
-                      md:grid-cols-2
+                      sm:gap-4
                       xl:grid-cols-3
+                      [&>*]:min-w-0
                     "
                   >
                     {result.data.map(
@@ -2261,10 +2263,12 @@ function CardsSkeleton() {
         mt-4
 
         grid
-        gap-4
+        grid-cols-2
+        gap-2.5
 
-        md:grid-cols-2
+        sm:gap-4
         xl:grid-cols-3
+        [&>*]:min-w-0
       "
     >
       {Array.from({
@@ -2274,7 +2278,7 @@ function CardsSkeleton() {
           <div
             key={index}
             className="
-              h-[390px]
+              h-[240px] sm:h-[390px]
 
               animate-pulse
 
