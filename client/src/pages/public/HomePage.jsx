@@ -170,6 +170,22 @@ function AnnouncementBar({ text }) {
 function HeroSection({ banner, heroBanners, activeBanner, setActiveBanner, reduceMotion }) {
  const [hovered, setHovered] = useState(false)
  const [focused, setFocused] = useState(false)
+ // Touch-first devices have no reliable hover: keep their actions available.
+ const [canHover, setCanHover] = useState(() =>
+  typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches
+ )
+ useEffect(() => {
+  const query = window.matchMedia('(hover: hover) and (pointer: fine)')
+  const update = () => setCanHover(query.matches)
+  update()
+  if (query.addEventListener) {
+   query.addEventListener('change', update)
+   return () => query.removeEventListener('change', update)
+  }
+  query.addListener(update)
+  return () => query.removeListener(update)
+ }, [])
+ const showContent = !canHover || hovered || focused
  // Selecting a slide stops automatic rotation for this visit.
  const [manualNavigation, setManualNavigation] = useState(false)
  const count = heroBanners.length
@@ -201,9 +217,12 @@ function HeroSection({ banner, heroBanners, activeBanner, setActiveBanner, reduc
     role="region"
     aria-roledescription="carousel"
     aria-label="HEXA featured banners"
-    onMouseEnter={() => setHovered(true)}
-    onMouseLeave={() => setHovered(false)}
-    onFocusCapture={() => setFocused(true)}
+    onPointerEnter={(event) => {
+     if (event.pointerType !== 'touch') setHovered(true)
+    }}
+    onPointerLeave={() => setHovered(false)}
+    onPointerDown={() => setFocused(false)}
+    onFocusCapture={(event) => setFocused(event.target.matches(':focus-visible'))}
     onBlurCapture={(event) => {
      if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
     }}
@@ -214,7 +233,12 @@ function HeroSection({ banner, heroBanners, activeBanner, setActiveBanner, reduc
       changeSlide(event.key === 'ArrowLeft' ? -1 : 1)
      }
     }}
-    className="relative isolate overflow-hidden rounded-[22px] bg-[#0c0b10] ring-1 ring-inset ring-white/10 sm:rounded-[26px]"
+    className="relative isolate overflow-hidden bg-[#0c0b10] [--hero-radius:22px] sm:[--hero-radius:26px]"
+    style={{
+     borderRadius: 'var(--hero-radius)',
+     clipPath: 'inset(0 round var(--hero-radius))',
+     WebkitClipPath: 'inset(0 round var(--hero-radius))',
+    }}
    >
     <AnimatePresence initial={false}>
      <motion.div
@@ -231,12 +255,19 @@ function HeroSection({ banner, heroBanners, activeBanner, setActiveBanner, reduc
        loading="eager"
        decoding="async"
        fetchPriority="high"
-       className="h-full w-full object-cover object-[62%_center] sm:object-center"
+       className="absolute inset-0 block h-full w-full object-cover object-[62%_center] sm:object-center"
       />
-      {/* Keep the artwork visible; only shade the area occupied by text. */}
-      <div className="absolute inset-0 bg-[linear-gradient(0deg,rgba(8,7,12,.98)_0%,rgba(8,7,12,.78)_30%,rgba(8,7,12,.16)_75%,rgba(8,7,12,.06)_100%)] sm:bg-[linear-gradient(90deg,rgba(8,7,12,.96)_0%,rgba(8,7,12,.83)_25%,rgba(8,7,12,.38)_49%,rgba(8,7,12,.04)_78%,transparent_100%)]" />
      </motion.div>
     </AnimatePresence>
+
+    {/* No permanent dark overlay. Fade in a soft shade only with the content. */}
+    <motion.div
+     aria-hidden="true"
+     initial={false}
+     animate={{ opacity: showContent ? 1 : 0 }}
+     transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE }}
+     className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgba(8,7,12,.72)_0%,rgba(8,7,12,.38)_36%,transparent_78%)] sm:bg-[linear-gradient(90deg,rgba(8,7,12,.68)_0%,rgba(8,7,12,.47)_25%,rgba(8,7,12,.18)_48%,transparent_72%)]"
+    />
 
     <div className="relative z-10 flex min-h-[360px] items-end px-5 pb-[76px] pt-24 sm:min-h-[340px] sm:items-center sm:px-9 sm:pb-16 sm:pt-12 lg:min-h-[380px] lg:px-12 xl:min-h-[410px] xl:px-14">
      <AnimatePresence mode="wait" initial={false}>
@@ -249,17 +280,29 @@ function HeroSection({ banner, heroBanners, activeBanner, setActiveBanner, reduc
        animate={{ opacity: 1, y: 0 }}
        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
        transition={{ duration: reduceMotion ? 0 : 0.27, ease: EASE }}
-       className="w-full max-w-[510px] sm:max-w-[49%]"
+       className="pointer-events-none w-full max-w-[510px] sm:max-w-[49%]"
       >
-       <h1 className="text-[clamp(1.9rem,4.2vw,3.4rem)] font-semibold leading-[1.08] tracking-[-0.045em] text-white [text-wrap:balance]">
-        {title}
-       </h1>
-       {subtitle && (
-        <p className="mt-3 line-clamp-2 max-w-[390px] text-[13px] leading-relaxed text-white/75 sm:text-sm lg:text-[15px]">
-         {subtitle}
-        </p>
-       )}
-       <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:mt-7">
+       <motion.div
+        initial={false}
+        animate={{ opacity: showContent ? 1 : 0, y: reduceMotion || showContent ? 0 : 14 }}
+        transition={{ duration: reduceMotion ? 0 : showContent ? 0.24 : 0.16, ease: EASE }}
+        className="pointer-events-none"
+       >
+        <h1 className="text-[clamp(1.9rem,4.2vw,3.4rem)] font-semibold leading-[1.08] tracking-[-0.045em] text-white [text-wrap:balance] [text-shadow:0_2px_12px_rgba(0,0,0,.35)]">
+         {title}
+        </h1>
+        {subtitle && (
+         <p className="mt-3 line-clamp-2 max-w-[390px] text-[13px] leading-relaxed text-white/85 sm:text-sm lg:text-[15px]">
+          {subtitle}
+         </p>
+        )}
+       </motion.div>
+       <motion.div
+        initial={false}
+        animate={{ opacity: showContent ? 1 : 0, y: reduceMotion || showContent ? 0 : 22 }}
+        transition={{ duration: reduceMotion ? 0 : showContent ? 0.26 : 0.15, delay: !reduceMotion && showContent ? 0.045 : 0, ease: EASE }}
+        className={`mt-6 flex flex-wrap items-center gap-2.5 sm:mt-7 ${showContent ? 'pointer-events-auto' : 'pointer-events-none'}`}
+       >
         <Link
          to={banner?.buttonLink || '/products'}
          className="inline-flex min-h-11 items-center justify-center rounded-xl bg-white px-4 text-[13px] font-semibold text-[#16131d] transition-[background-color,transform] duration-200 hover:bg-purple-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-safe:active:scale-[0.98] sm:px-5 sm:text-sm"
@@ -272,7 +315,7 @@ function HeroSection({ banner, heroBanners, activeBanner, setActiveBanner, reduc
         >
          View offers
         </Link>
-       </div>
+       </motion.div>
       </motion.div>
      </AnimatePresence>
     </div>

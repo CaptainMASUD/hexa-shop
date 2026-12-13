@@ -66,7 +66,7 @@ export default function Header() {
 
   const { cartCount } = useCart()
   const { user, logout } = useAuth()
-  const { theme, toggleTheme } = useTheme()
+  const { theme, setTheme, toggleTheme } = useTheme()
 
   const {
     currency,
@@ -315,6 +315,19 @@ export default function Header() {
   }, [])
 
   /* ====================================================================== */
+  /* Lock Body Scroll While Mobile Slider Open                              */
+  /* ====================================================================== */
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = previousOverflow
+    }
+  }, [mobileOpen])
+
+  /* ====================================================================== */
   /* Actions                                                                */
   /* ====================================================================== */
 
@@ -408,19 +421,19 @@ export default function Header() {
     ).length
 
   return (
-    <header
-      ref={rootRef}
-      className="
-        hexa-nav-surface
-        fixed
-        inset-x-0
-        top-0
-        z-50
-        border-b
-        border-[var(--hexa-border)]
-        backdrop-blur-xl
-      "
-    >
+    <div ref={rootRef}>
+      <header
+        className="
+          hexa-nav-surface
+          fixed
+          inset-x-0
+          top-0
+          z-50
+          border-b
+          border-[var(--hexa-border)]
+          backdrop-blur-xl
+        "
+      >
       {/* ================================================================ */}
       {/* Navbar                                                           */}
       {/* ================================================================ */}
@@ -588,21 +601,23 @@ export default function Header() {
             />
           </div>
 
-          {/* Theme */}
+          {/* Theme (Desktop header only — mobile uses Theme selector inside slider drawer) */}
 
-          <IconButton
-            onClick={toggleTheme}
-            label="Toggle theme"
-          >
-            <UIIcon
-              icon={
-                theme === 'dark'
-                  ? Sun03Icon
-                  : Moon02Icon
-              }
-              size={21}
-            />
-          </IconButton>
+          <div className="hidden lg:block">
+            <IconButton
+              onClick={toggleTheme}
+              label="Toggle theme"
+            >
+              <UIIcon
+                icon={
+                  theme === 'dark'
+                    ? Sun03Icon
+                    : Moon02Icon
+                }
+                size={21}
+              />
+            </IconButton>
+          </div>
 
           {/* Search */}
 
@@ -913,14 +928,18 @@ export default function Header() {
                 ml-1
 
                 !h-9
+                shrink-0
+                whitespace-nowrap
                 !rounded-xl
-                !px-4
+                !px-3
+                sm:!px-4
                 !py-0
 
                 transform-gpu
 
-                text-sm
-                font-medium
+                text-xs
+                sm:text-sm
+                font-semibold
 
                 transition-transform
                 duration-150
@@ -1301,138 +1320,255 @@ export default function Header() {
           </form>
         </div>
       </div>
+      </header>
 
       {/* ================================================================ */}
-      {/* Mobile Navigation                                                */}
+      {/* Mobile Left-to-Right Solid Slide-Over Navigation Drawer          */}
       {/* ================================================================ */}
 
       <div
+        aria-hidden="true"
+        onClick={() => setMobileOpen(false)}
         className={`
-          hexa-nav-surface
-
-          absolute
-          inset-x-0
-          top-full
-
-          z-[70]
-
-          origin-top
-          transform-gpu
-
-          border-t
-          border-[var(--hexa-border)]
-
-          will-change-transform
-
-          transition-[opacity,transform,visibility]
-          duration-200
+          fixed
+          inset-0
+          z-[110]
+          bg-black/65
+          transition-opacity
+          duration-300
           ease-out
-
           lg:hidden
-
           ${
             mobileOpen
-              ? `
-                visible
-                translate-y-0
-                scale-y-100
-                opacity-100
-              `
-              : `
-                pointer-events-none
-                invisible
-                -translate-y-1
-                scale-y-[0.98]
-                opacity-0
-              `
+              ? 'opacity-100 visible'
+              : 'opacity-0 invisible pointer-events-none'
+          }
+        `}
+      />
+
+      <aside
+        aria-label="Mobile Navigation"
+        aria-hidden={!mobileOpen}
+        style={{
+          backgroundColor: theme === 'dark' ? '#0d0d12' : '#ffffff',
+        }}
+        className={`
+          fixed
+          inset-y-0
+          left-0
+          z-[120]
+          flex
+          h-[100dvh]
+          w-[82vw]
+          max-w-[320px]
+          flex-col
+          border-r
+          border-[var(--hexa-border)]
+          text-[var(--hexa-text)]
+          shadow-2xl
+          transform-gpu
+          transition-transform
+          duration-300
+          ease-out
+          lg:hidden
+          ${
+            mobileOpen
+              ? 'translate-x-0'
+              : '-translate-x-full pointer-events-none'
           }
         `}
       >
-        <nav
-          className="
-            hexa-container
+        {/* Slider Top Brand Header */}
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-[var(--hexa-border)] px-4">
+          <Link
+            to="/"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center"
+          >
+            <BrandLogo variant="mark" size="sm" />
+          </Link>
 
-            flex
-            flex-col
-            gap-0.5
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--hexa-muted)] hover:bg-purple-500/[0.08] hover:text-purple-600 transition cursor-pointer"
+          >
+            <UIIcon icon={Cancel01Icon} size={20} />
+          </button>
+        </div>
 
-            py-2.5
+        {/* Account Summary / Quick Sign-In */}
+        <div className="shrink-0 border-b border-[var(--hexa-border)] px-4 py-3.5">
+          {user ? (
+            <Link
+              to={user.role === 'admin' ? '/admin' : '/account'}
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center gap-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-bg)] p-2.5 hover:border-purple-500/40 transition"
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-purple-500/30 bg-purple-500/10 text-purple-600 font-bold">
+                {user?.avatar?.url ? (
+                  <img
+                    src={user.avatar.url}
+                    alt={user.name}
+                    className="h-full w-full object-cover"
+                    crossOrigin="anonymous"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <UIIcon icon={UserCircleIcon} size={22} />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-[var(--hexa-text)]">
+                  {user.name}
+                </p>
+                <p className="truncate text-[11px] text-[var(--hexa-muted)]">
+                  {user.email}
+                </p>
+              </div>
+            </Link>
+          ) : (
+            <div className="flex items-center gap-2">
+              <Link
+                to="/login"
+                onClick={() => setMobileOpen(false)}
+                className="hexa-btn flex-1 !h-9 !rounded-xl !px-3 !py-0 text-xs font-semibold whitespace-nowrap"
+              >
+                Sign in
+              </Link>
+              <Link
+                to="/register"
+                onClick={() => setMobileOpen(false)}
+                className="flex-1 flex h-9 items-center justify-center rounded-xl border border-[var(--hexa-border)] px-3 text-xs font-semibold text-[var(--hexa-text)] hover:border-purple-500/40 transition whitespace-nowrap"
+              >
+                Create account
+              </Link>
+            </div>
+          )}
+        </div>
 
-            text-sm
-            font-normal
-            text-[var(--hexa-text)]
-          "
-        >
+        {/* Scrollable Navigation Links */}
+        <nav className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-0.5 text-sm font-medium text-[var(--hexa-text)]">
           <MobileNavLink
             to="/"
-            onClick={() =>
-              setMobileOpen(false)
-            }
+            onClick={() => setMobileOpen(false)}
           >
             Home
           </MobileNavLink>
 
-          {categories.map(
-            (category) => (
-              <MobileNavLink
-                key={category._id}
-                to={`/category/${category.slug}`}
-                onClick={() =>
-                  setMobileOpen(false)
-                }
-              >
-                {category.name}
-              </MobileNavLink>
-            )
-          )}
+          {categories.map((category) => (
+            <MobileNavLink
+              key={category._id}
+              to={`/category/${category.slug}`}
+              onClick={() => setMobileOpen(false)}
+            >
+              {category.name}
+            </MobileNavLink>
+          ))}
 
           <MobileNavLink
             to="/offers"
-            onClick={() =>
-              setMobileOpen(false)
-            }
+            onClick={() => setMobileOpen(false)}
           >
             Offers & Bundles
           </MobileNavLink>
 
           <MobileNavLink
             to="/products"
-            onClick={() =>
-              setMobileOpen(false)
-            }
+            onClick={() => setMobileOpen(false)}
           >
             All Products
           </MobileNavLink>
 
           {user && (
             <>
+              <div className="my-2 border-t border-[var(--hexa-border)]" />
               <MobileNavLink
                 to="/wishlist"
-                onClick={() =>
-                  setMobileOpen(false)
-                }
+                onClick={() => setMobileOpen(false)}
               >
                 Wishlist
               </MobileNavLink>
 
               <MobileNavLink
-                to={
-                  user.role ===
-                  'admin'
-                    ? '/admin'
-                    : '/account'
-                }
-                onClick={() =>
-                  setMobileOpen(false)
-                }
+                to={user.role === 'admin' ? '/admin' : '/account'}
+                onClick={() => setMobileOpen(false)}
               >
-                My Account
+                {user.role === 'admin' ? 'Admin Panel' : 'My Account'}
               </MobileNavLink>
             </>
           )}
         </nav>
-      </div>
-    </header>
+
+        {/* Bottom Appearance (Dark/Light Mode) + Currency + Sign Out Controls */}
+        <div className="shrink-0 border-t border-[var(--hexa-border)] p-4 space-y-3">
+          <div>
+            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--hexa-muted)]">
+              Appearance
+            </p>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-bg)] p-1">
+              <button
+                type="button"
+                onClick={() => setTheme('light')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
+                  theme === 'light'
+                    ? 'bg-purple-600 text-white shadow-sm'
+                    : 'text-[var(--hexa-muted)] hover:text-[var(--hexa-text)]'
+                }`}
+              >
+                <UIIcon icon={Sun03Icon} size={16} />
+                <span>Light</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTheme('dark')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
+                  theme === 'dark'
+                    ? 'bg-purple-600 text-white shadow-sm'
+                    : 'text-[var(--hexa-muted)] hover:text-[var(--hexa-text)]'
+                }`}
+              >
+                <UIIcon icon={Moon02Icon} size={16} />
+                <span>Dark</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="sm:hidden">
+            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-[var(--hexa-muted)]">
+              Currency
+            </label>
+            <select
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value)}
+              aria-label="Mobile currency selector"
+              className="h-9 w-full rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-bg)] px-3 text-xs font-semibold text-[var(--hexa-text)] outline-none focus:border-purple-500"
+            >
+              {currencies.map((entry) => (
+                <option key={entry.code} value={entry.code}>
+                  {entry.code}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {user && (
+            <button
+              type="button"
+              onClick={async () => {
+                setMobileOpen(false)
+                await logout()
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.08] py-2 text-xs font-semibold text-rose-500 hover:bg-rose-500/15 transition cursor-pointer"
+            >
+              <UIIcon icon={Logout01Icon} size={16} />
+              <span>Sign out</span>
+            </button>
+          )}
+        </div>
+      </aside>
+    </div>
   )
 }
 
