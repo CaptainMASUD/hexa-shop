@@ -98,3 +98,21 @@ test('callHexaAiTicketAgent attaches X-Internal-Secret header when configured', 
     else process.env.AI_SERVICE_SECRET = originalSecret;
   }
 });
+
+test('callHexaAiTicketAgent never falls back to localhost in production when AI_SERVICE_URL is unset', async () => {
+  const originalEnv = process.env.NODE_ENV;
+  const originalUrl = process.env.AI_SERVICE_URL;
+  process.env.NODE_ENV = 'production';
+  delete process.env.AI_SERVICE_URL;
+
+  try {
+    await assert.rejects(
+      () => callHexaAiTicketAgent({ ticket_id: '1' }),
+      /AI_SERVICE_URL is not configured/
+    );
+  } finally {
+    if (originalEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalEnv;
+    if (originalUrl !== undefined) process.env.AI_SERVICE_URL = originalUrl;
+  }
+});

@@ -155,7 +155,7 @@ export default function HexaAssistant() {
         role: 'model',
         content:
           response?.message ||
-          "I'm here to help with your HEXA store questions. Please let me know what you need!",
+          "I'm here to help with your HEXA Shop questions. Please let me know what you need!",
         products: Array.isArray(response?.products) ? response.products : [],
         timestamp: new Date(),
       }

@@ -17,7 +17,7 @@ export default function usePageMeta(title, description, options = {}) {
     if (description) setMetaTag('name', 'description', description);
 
     const fullUrl = options.url || window.location.href;
-    const ogTitle = title || 'HEXA Store — Digital Marketplace';
+    const ogTitle = title || 'HEXA Shop — Digital Marketplace';
     const ogDesc = description || 'Buy gaming subscriptions, gift cards, software licenses and digital products with instant delivery.';
     const ogImage = options.image || '/og-logo.png';
     const ogType = options.type || 'website';

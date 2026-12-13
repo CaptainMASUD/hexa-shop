@@ -1681,7 +1681,7 @@ export default function AdminOrders() {
                 <div className="flex items-center gap-3">
                   <BrandLogo variant="icon" size="lg" />
                   <div>
-                    <h2 className="text-2xl font-black tracking-tight text-gray-900">HEXA STORE</h2>
+                    <h2 className="text-2xl font-black tracking-tight text-gray-900">HEXA SHOP</h2>
                     <p className="text-xs text-gray-500 font-medium">Digital Gaming & Premium Software Store</p>
                     <p className="text-xs text-gray-400 mt-0.5">support@hexashop.com · www.hexashop.com</p>
                   </div>

@@ -10,15 +10,15 @@ const ICON_SIZES = {
 }
 
 /**
- * Reusable HEXA Store brand logo component.
+ * Reusable HEXA Shop brand logo component.
  * - `icon`: crisp cropped emblem only (works on light & dark backgrounds)
- * - `mark`: emblem + gradient HEXA and theme-aware suffix (default "STORE")
- * - `full`: original stacked HEXA STORE logo image (best on light/white surfaces)
+ * - `mark`: emblem + gradient HEXA and theme-aware suffix (default "SHOP")
+ * - `full`: original stacked logo image (best on light/white surfaces)
  */
 export default function BrandLogo({
   variant = 'mark',
   size = 'md',
-  suffix = 'STORE',
+  suffix = 'SHOP',
   showSuffix = true,
   className = '',
   iconClassName = '',
@@ -28,7 +28,7 @@ export default function BrandLogo({
     return (
       <img
         src={hexaFullLogo}
-        alt="HEXA Store"
+        alt="HEXA Shop"
         className={`object-contain select-none ${className}`}
       />
     )
@@ -40,7 +40,7 @@ export default function BrandLogo({
     return (
       <img
         src={hexaIcon}
-        alt="HEXA Store"
+        alt="HEXA Shop"
         className={`shrink-0 object-contain select-none ${sizeClass} ${iconClassName} ${className}`}
       />
     )
@@ -50,7 +50,7 @@ export default function BrandLogo({
     <span className={`inline-flex items-center gap-2.5 select-none ${className}`}>
       <img
         src={hexaIcon}
-        alt="HEXA Store"
+        alt="HEXA Shop"
         className={`shrink-0 object-contain transition-transform duration-150 ease-out group-hover:scale-[1.04] group-active:scale-[0.97] ${sizeClass} ${iconClassName}`}
       />
       <span

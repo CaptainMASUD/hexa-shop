@@ -1,16 +1,22 @@
 import SupportTicket from '../models/SupportTicket.js';
 import { notifyUser, notifyAdmins } from './notificationService.js';
 
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
-const AI_SERVICE_SECRET = process.env.AI_SERVICE_SECRET || process.env.INTERNAL_API_SECRET || '';
+const getAiServiceBaseUrl = () => {
+  const raw = (process.env.AI_SERVICE_URL || '').trim().replace(/\/+$/, '');
+  if (raw) return raw;
+  return process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8000';
+};
 
 /**
  * Low-level HTTP call to the hexa-ai support ticket agent endpoint
  */
 export const callHexaAiTicketAgent = async (payload) => {
-  const baseUrl = process.env.AI_SERVICE_URL || AI_SERVICE_URL;
-  const secret = process.env.AI_SERVICE_SECRET || process.env.INTERNAL_API_SECRET || AI_SERVICE_SECRET;
-  const url = `${baseUrl.replace(/\/$/, '')}/api/support/ticket-agent`;
+  const baseUrl = getAiServiceBaseUrl();
+  if (!baseUrl) {
+    throw new Error('AI_SERVICE_URL is not configured for production environment.');
+  }
+  const secret = process.env.AI_SERVICE_SECRET || process.env.INTERNAL_API_SECRET || '';
+  const url = `${baseUrl}/api/support/ticket-agent`;
   try {
     const headers = {
       'Content-Type': 'application/json',

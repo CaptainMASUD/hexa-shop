@@ -28,7 +28,7 @@ export default function Footer() {
           </div>
         </div>
       </div>
-      <div className="border-t border-[var(--hexa-border)] py-5 text-center text-xs text-[var(--hexa-subtle)]">© {new Date().getFullYear()} HEXA Store Digital Marketplace. Secure digital fulfillment.</div>
+      <div className="border-t border-[var(--hexa-border)] py-5 text-center text-xs text-[var(--hexa-subtle)]">© {new Date().getFullYear()} HEXA Shop Digital Marketplace. Secure digital fulfillment.</div>
     </footer>
   )
 }
