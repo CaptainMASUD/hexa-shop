@@ -80,7 +80,6 @@ export default function HexaAssistant() {
   })
 
   const [input, setInput] = useState('')
-  const [floatingInput, setFloatingInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [showFloatingBubble, setShowFloatingBubble] = useState(true)
   const [floatingMode, setFloatingMode] = useState('hint') // 'hint' | 'reply'
@@ -193,11 +192,14 @@ export default function HexaAssistant() {
     }
   }, [messages])
 
-  // Scroll to bottom when messages change or panel opens
+  // Scroll to bottom and focus comfortable composer when Messenger popup opens
   useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      const timer = setTimeout(() => textareaRef.current?.focus(), 80)
+      return () => clearTimeout(timer)
     }
+    return undefined
   }, [messages, loading, isOpen])
 
   // Auto-resize textarea
@@ -271,9 +273,7 @@ export default function HexaAssistant() {
     }
 
     setMessages((prev) => [...prev, userMsg])
-    if (keepFloating) {
-      setFloatingInput('')
-    } else {
+    if (!keepFloating) {
       setInput('')
       if (textareaRef.current) textareaRef.current.style.height = 'auto'
     }
@@ -395,9 +395,9 @@ export default function HexaAssistant() {
 
   return (
     <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end">
-      {/* Expanded Chat Widget with 100% Solid Non-Transparent Background */}
+      {/* Expanded Messenger Chat Popup anchored cleanly above the floating AI bubble */}
       {isOpen && (
-        <div className="mb-3.5 flex flex-col w-[calc(100vw-2rem)] sm:w-[430px] h-[610px] max-h-[calc(100vh-6.5rem)] rounded-2xl border border-purple-500/30 bg-white dark:bg-[#0c0c12] text-[#17151d] dark:text-[#f7f4ff] shadow-2xl shadow-purple-950/30 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="mb-3 flex flex-col w-[calc(100vw-2rem)] sm:w-[410px] h-[560px] max-h-[calc(100vh-7.5rem)] rounded-2xl border border-purple-500/30 bg-white dark:bg-[#0c0c12] text-[#17151d] dark:text-[#f7f4ff] shadow-2xl shadow-purple-950/35 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
           
           {/* Header */}
           <div className="flex items-center justify-between border-b border-gray-200 dark:border-white/10 bg-gradient-to-r from-purple-500/10 via-purple-500/5 to-indigo-500/10 dark:from-purple-950/40 dark:via-[#11101a] dark:to-indigo-950/30 px-4 py-3.5">
@@ -657,26 +657,26 @@ export default function HexaAssistant() {
             </div>
           )}
 
-          {/* Composer Input Area with Solid Background */}
+          {/* Spacious Messenger Composer Input Area */}
           <div className="border-t border-gray-200 dark:border-white/10 bg-white dark:bg-[#0c0c12] p-3">
-            <div className="relative flex items-end gap-2 rounded-xl border border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-[#161522] p-1.5 focus-within:border-purple-500 dark:focus-within:border-purple-400 focus-within:bg-white dark:focus-within:bg-[#1a1928] focus-within:ring-2 focus-within:ring-purple-500/10 transition">
+            <div className="relative flex items-end gap-2 rounded-2xl border border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-[#161522] p-1.5 focus-within:border-purple-500 dark:focus-within:border-purple-400 focus-within:bg-white dark:focus-within:bg-[#1a1928] focus-within:ring-2 focus-within:ring-purple-500/15 transition">
               <textarea
                 ref={textareaRef}
                 rows={1}
                 value={input}
                 onChange={handleInputChange}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask for Netflix, Canva, ChatGPT, orders, wallet..."
-                className="w-full resize-none bg-transparent px-2.5 py-1.5 text-xs text-gray-900 dark:text-[#f7f4ff] placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none max-h-28 font-medium"
+                placeholder="Write a message to HEXA Agent..."
+                className="w-full resize-none bg-transparent px-3.5 py-2 text-[13px] leading-snug text-gray-900 dark:text-[#f7f4ff] placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none max-h-28"
               />
               <button
                 type="button"
                 onClick={() => handleSendMessage()}
                 disabled={!input.trim() || loading}
                 title="Send message"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-purple-600 text-white shadow-md shadow-purple-600/30 hover:bg-purple-500 disabled:opacity-40 transition cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-600 text-white shadow-md shadow-purple-600/30 hover:bg-purple-500 disabled:opacity-40 transition cursor-pointer"
               >
-                <HugeiconsIcon icon={SentIcon} size={15} />
+                <HugeiconsIcon icon={SentIcon} size={16} />
               </button>
             </div>
             <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-gray-500 dark:text-gray-400">
@@ -687,48 +687,35 @@ export default function HexaAssistant() {
         </div>
       )}
 
-      {/* Floating Trigger Button & Context/Live-Reply Speech Bubble */}
+      {/* Messenger Chat-Head AI Bubble + Minimized Pop-Up Message Notification */}
       <div className="flex items-end gap-2.5">
         {!isOpen && showFloatingBubble && (
-          <div className="w-[calc(100vw-6.5rem)] sm:w-[310px] rounded-2xl rounded-br-sm border border-purple-200/90 dark:border-purple-500/30 bg-white/95 dark:bg-[#0d0c15]/95 backdrop-blur-xl text-gray-800 dark:text-gray-100 p-3 text-xs shadow-[0_12px_32px_rgba(15,10,35,0.18)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.55)] animate-in fade-in slide-in-from-bottom-2 duration-200">
-            {/* Bubble Header */}
-            <div className="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-gray-100 dark:border-white/10">
+          <div className="w-[calc(100vw-6.5rem)] sm:w-[300px] rounded-2xl rounded-br-sm border border-purple-200/90 dark:border-purple-500/35 bg-white/95 dark:bg-[#12111d]/95 backdrop-blur-xl text-gray-800 dark:text-gray-100 p-3 text-xs shadow-[0_14px_34px_rgba(15,10,35,0.22)] dark:shadow-[0_14px_38px_rgba(0,0,0,0.6)] animate-in fade-in slide-in-from-bottom-2 duration-200">
+            {/* Pop-Up Header */}
+            <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-gray-100 dark:border-white/10">
               <div className="flex items-center gap-1.5 min-w-0">
                 <img src={hexaAgentIcon} alt="" className="h-5 w-5 object-contain shrink-0 select-none" />
                 <span className="font-bold text-[11px] text-gray-900 dark:text-white truncate">
                   HEXA Agent
                 </span>
                 <span className="rounded-md bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0">
-                  {loading ? 'Replying' : showReplyCard ? 'Live' : activeBadge}
+                  {loading ? 'Typing' : showReplyCard ? 'New Message' : activeBadge}
                 </span>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsOpen(true)
-                    setShowFloatingBubble(false)
-                  }}
-                  className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-500/20 transition cursor-pointer"
-                  title="Expand full chat"
-                >
-                  Open chat
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowFloatingBubble(false)}
-                  aria-label="Close message bubble"
-                  className="flex h-5 w-5 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200/70 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200 transition cursor-pointer"
-                >
-                  <HugeiconsIcon icon={Cancel01Icon} size={12} />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowFloatingBubble(false)}
+                aria-label="Dismiss pop-up message"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-200/70 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-white/10 dark:hover:text-gray-200 transition cursor-pointer"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={12} />
+              </button>
             </div>
 
-            {/* Bubble Content: Live Reply / Typing / Page-Aware Guide */}
+            {/* Messenger Pop-Up Message Body */}
             {showReplyCard ? (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {latestUserMessage && (
                   <p className="truncate text-[10px] font-medium text-gray-500 dark:text-gray-400">
                     You: {latestUserMessage.content}
@@ -736,16 +723,22 @@ export default function HexaAssistant() {
                 )}
 
                 {loading ? (
-                  <div className="flex items-center gap-2 py-1 text-purple-600 dark:text-purple-300 font-medium text-[11px]">
+                  <div className="flex items-center gap-2 py-1 text-purple-600 dark:text-purple-300 font-medium text-[11.5px]">
                     <span className="flex items-center gap-1">
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-purple-600 dark:bg-purple-400" />
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-purple-600 dark:bg-purple-400 [animation-delay:0.2s]" />
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-purple-600 dark:bg-purple-400 [animation-delay:0.4s]" />
                     </span>
-                    <span>Checking that for you...</span>
+                    <span>Typing a reply...</span>
                   </div>
                 ) : (
-                  <div className="max-h-[155px] overflow-y-auto pr-1 text-[11.5px] leading-relaxed text-gray-800 dark:text-gray-100">
+                  <div
+                    onClick={() => {
+                      setIsOpen(true)
+                      setShowFloatingBubble(false)
+                    }}
+                    className="max-h-[155px] overflow-y-auto pr-1 text-[12px] leading-relaxed text-gray-800 dark:text-gray-100 cursor-pointer"
+                  >
                     <RichMessage
                       content={latestAgentMessage?.content}
                       onLinkClick={() => setShowFloatingBubble(false)}
@@ -753,20 +746,35 @@ export default function HexaAssistant() {
                   </div>
                 )}
 
-                {!loading && Array.isArray(latestAgentMessage?.products) && latestAgentMessage.products.length > 0 && (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  {!loading && Array.isArray(latestAgentMessage?.products) && latestAgentMessage.products.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsOpen(true)
+                        setShowFloatingBubble(false)
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-purple-50 dark:bg-purple-500/15 border border-purple-200/80 dark:border-purple-500/30 px-2 py-1 text-[10px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-500/25 transition cursor-pointer"
+                    >
+                      <HugeiconsIcon icon={ShoppingBag01Icon} size={11} />
+                      <span>View {latestAgentMessage.products.length} plans</span>
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-gray-400 dark:text-gray-500">Tap to reply in chat</span>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => {
                       setIsOpen(true)
                       setShowFloatingBubble(false)
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-purple-50 dark:bg-purple-500/15 border border-purple-200/80 dark:border-purple-500/30 px-2 py-1 text-[10px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-500/25 transition cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-full bg-purple-600 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-purple-500 transition cursor-pointer"
                   >
-                    <HugeiconsIcon icon={ShoppingBag01Icon} size={11} />
-                    <span>View {latestAgentMessage.products.length} recommended plans</span>
+                    <span>Reply</span>
                     <HugeiconsIcon icon={ArrowRight01Icon} size={10} />
                   </button>
-                )}
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
@@ -775,7 +783,7 @@ export default function HexaAssistant() {
                     setIsOpen(true)
                     setShowFloatingBubble(false)
                   }}
-                  className="text-[11.5px] leading-relaxed text-gray-700 dark:text-gray-200 cursor-pointer hover:text-purple-700 dark:hover:text-purple-200 transition"
+                  className="text-[12px] leading-relaxed text-gray-700 dark:text-gray-200 cursor-pointer hover:text-purple-700 dark:hover:text-purple-200 transition"
                 >
                   {activeHint}
                 </p>
@@ -795,84 +803,71 @@ export default function HexaAssistant() {
                   </Link>
                 )}
 
-                {activeSuggestedPrompt && (
+                <div className="flex flex-col gap-1.5 pt-0.5">
+                  {activeSuggestedPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => handleSendMessage(activeSuggestedPrompt, { keepFloating: true })}
+                      className="w-full flex items-center justify-between gap-1.5 rounded-xl border border-purple-300/70 dark:border-purple-500/30 bg-purple-50/80 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 px-2.5 py-1.5 text-left text-[10.5px] font-semibold text-purple-800 dark:text-purple-200 transition cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <HugeiconsIcon icon={SparklesIcon} size={11} className="shrink-0 text-purple-600 dark:text-purple-300" />
+                        <span className="truncate">{activeSuggestedPrompt}</span>
+                      </span>
+                      <HugeiconsIcon icon={ArrowRight01Icon} size={11} className="shrink-0" />
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => handleSendMessage(activeSuggestedPrompt, { keepFloating: true })}
-                    className="w-full flex items-center justify-between gap-1.5 rounded-xl border border-purple-300/70 dark:border-purple-500/30 bg-purple-50/80 dark:bg-purple-500/10 hover:bg-purple-100 dark:hover:bg-purple-500/20 px-2.5 py-1.5 text-left text-[10.5px] font-semibold text-purple-800 dark:text-purple-200 transition cursor-pointer"
+                    onClick={() => {
+                      setIsOpen(true)
+                      setShowFloatingBubble(false)
+                    }}
+                    className="self-end inline-flex items-center gap-1 rounded-full bg-purple-600 px-3 py-1 text-[10.5px] font-semibold text-white shadow-sm hover:bg-purple-500 transition cursor-pointer"
                   >
-                    <span className="inline-flex items-center gap-1.5 min-w-0">
-                      <HugeiconsIcon icon={SparklesIcon} size={11} className="shrink-0 text-purple-600 dark:text-purple-300" />
-                      <span className="truncate">{activeSuggestedPrompt}</span>
-                    </span>
-                    <HugeiconsIcon icon={ArrowRight01Icon} size={11} className="shrink-0" />
+                    <span>Message Agent</span>
+                    <HugeiconsIcon icon={ArrowRight01Icon} size={10} />
                   </button>
-                )}
+                </div>
               </div>
             )}
-
-            {/* Inline Quick-Ask Bar in Minimized Floating Stage */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                handleSendMessage(floatingInput, { keepFloating: true })
-              }}
-              className="mt-2 flex items-center gap-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#161522] px-2 py-1 focus-within:border-purple-500 dark:focus-within:border-purple-400 transition"
-            >
-              <input
-                type="text"
-                value={floatingInput}
-                onChange={(e) => setFloatingInput(e.target.value)}
-                placeholder="Ask a question..."
-                className="w-full bg-transparent text-[11px] text-gray-900 dark:text-[#f7f4ff] placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!floatingInput.trim() || loading}
-                aria-label="Send quick question"
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-40 transition cursor-pointer"
-              >
-                <HugeiconsIcon icon={SentIcon} size={12} />
-              </button>
-            </form>
           </div>
         )}
 
+        {/* Current Floating AI Eagle Bubble (Always visible like a Messenger Chat Head) */}
         <button
           type="button"
           onClick={handleToggleDrawer}
-          aria-label={isOpen ? 'Close HEXA Agent Chat' : 'Open HEXA Agent Chat'}
-          className={
-            isOpen
-              ? 'group relative flex h-14 w-14 items-center justify-center rounded-full border border-purple-400/40 bg-gradient-to-tr from-purple-700 via-purple-600 to-indigo-600 text-white shadow-xl shadow-purple-900/40 hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer'
-              : 'group relative flex h-16 w-16 items-center justify-center rounded-2xl bg-transparent hover:scale-110 active:scale-95 transition-all duration-200 cursor-pointer focus:outline-none'
-          }
+          aria-label={isOpen ? 'Minimize HEXA Agent Chat' : 'Open HEXA Agent Chat'}
+          className="group relative flex h-16 w-16 items-center justify-center rounded-2xl bg-transparent hover:scale-110 active:scale-95 transition-all duration-200 cursor-pointer focus:outline-none"
         >
           {/* Ambient Glow Pulse */}
           <span
             aria-hidden="true"
-            className={
-              isOpen
-                ? 'absolute -inset-1 rounded-full bg-purple-500/30 blur-sm group-hover:bg-purple-500/50 transition'
-                : 'absolute inset-1 rounded-full bg-gradient-to-tr from-cyan-500/35 via-purple-500/35 to-indigo-500/35 blur-md opacity-80 group-hover:opacity-100 transition'
-            }
+            className="absolute inset-1 rounded-full bg-gradient-to-tr from-cyan-500/35 via-purple-500/35 to-indigo-500/35 blur-md opacity-85 group-hover:opacity-100 transition"
           />
 
           <div className="relative flex items-center justify-center">
-            {isOpen ? (
-              <HugeiconsIcon icon={Cancel01Icon} size={22} className="transition-transform duration-200 rotate-90 group-hover:rotate-180" />
+            <img
+              src={hexaAgentIcon}
+              alt="HEXA Agent"
+              className={`h-[60px] w-[60px] object-contain drop-shadow-[0_8px_18px_rgba(91,33,182,0.45)] transition-transform duration-200 select-none ${
+                isOpen ? 'scale-95 ring-2 ring-purple-500/40 rounded-2xl' : 'group-hover:-translate-y-0.5'
+              }`}
+            />
+            {!isOpen && showFloatingBubble ? (
+              <span
+                aria-hidden="true"
+                className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-extrabold text-white shadow ring-2 ring-white dark:ring-[#0c0c12]"
+              >
+                1
+              </span>
             ) : (
-              <>
-                <img
-                  src={hexaAgentIcon}
-                  alt="HEXA Agent"
-                  className="h-[60px] w-[60px] object-contain drop-shadow-[0_8px_18px_rgba(91,33,182,0.45)] transition-transform duration-200 group-hover:-translate-y-0.5 select-none"
-                />
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-[#0c0c12] bg-emerald-500 shadow-sm"
-                />
-              </>
+              <span
+                aria-hidden="true"
+                className="absolute bottom-0.5 right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-[#0c0c12] bg-emerald-500 shadow-sm"
+              />
             )}
           </div>
         </button>
