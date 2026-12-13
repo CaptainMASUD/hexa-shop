@@ -28,6 +28,7 @@ import { apiErrorMessage } from '../../api/client'
 import { useToast } from '../../contexts/ToastContext'
 import AdminPageHeader from '../../components/AdminPageHeader'
 import StatusBadge from '../../components/StatusBadge'
+import RichMessage from '../../components/RichMessage'
 import Modal from '../../components/Modal'
 import AdminCursorPagination from '../../components/AdminCursorPagination'
 
@@ -1117,7 +1118,7 @@ function Support() {
                       </span>
                       <span className="text-gray-400 text-[10px]">{msg.createdAt ? new Date(msg.createdAt).toLocaleString() : ''}</span>
                     </div>
-                    <p className="text-xs text-gray-200 whitespace-pre-wrap leading-relaxed">{msg.message}</p>
+                    <RichMessage content={msg.message} className="text-xs text-gray-200" />
                   </div>
                 )
               })}

@@ -16,6 +16,7 @@ import { sendChatMessage } from '../api/chatbot.api'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import BrandLogo from './BrandLogo'
+import RichMessage from './RichMessage'
 
 const INITIAL_GREETING = {
   id: 'init-greeting',
@@ -277,7 +278,7 @@ export default function HexaAssistant() {
                       : 'bg-white text-gray-900 border border-gray-200/80 dark:bg-[#181724] dark:text-[#f7f4ff] dark:border-white/10 rounded-bl-xs'
                   }`}
                 >
-                  <FormattedMessage content={msg.content} />
+                  <RichMessage content={msg.content} />
 
                   {/* Render Structured Product Cards with Available Plans */}
                   {Array.isArray(msg.products) && msg.products.length > 0 && (
@@ -536,133 +537,4 @@ export default function HexaAssistant() {
       </div>
     </div>
   )
-}
-
-/**
- * Enhanced Message Text Formatter supporting Markdown links [text](url), bolding, bullet points, and numbered lists.
- */
-function FormattedMessage({ content }) {
-  if (!content) return null
-
-  const lines = String(content).split('\n')
-
-  return (
-    <div className="space-y-1.5">
-      {lines.map((line, lineIdx) => {
-        const trimmed = line.trim()
-        if (!trimmed) {
-          return <div key={lineIdx} className="h-1" />
-        }
-
-        // Heading 3
-        if (trimmed.startsWith('### ')) {
-          return (
-            <h4 key={lineIdx} className="font-bold text-[13px] text-gray-900 dark:text-white pt-1">
-              {formatInlineMarkdown(trimmed.slice(4))}
-            </h4>
-          )
-        }
-
-        // Heading 2
-        if (trimmed.startsWith('## ')) {
-          return (
-            <h3 key={lineIdx} className="font-extrabold text-[13.5px] text-purple-700 dark:text-purple-300 pt-1">
-              {formatInlineMarkdown(trimmed.slice(3))}
-            </h3>
-          )
-        }
-
-        // Bullet point formatting
-        if (trimmed.startsWith('* ') || trimmed.startsWith('- ') || trimmed.startsWith('• ')) {
-          return (
-            <div key={lineIdx} className="flex items-start gap-1.5 ml-1">
-              <span className="text-purple-600 dark:text-purple-400 font-bold">•</span>
-              <span>{formatInlineMarkdown(trimmed.replace(/^[*•-]\s+/, ''))}</span>
-            </div>
-          )
-        }
-
-        // Numbered list
-        const numMatch = trimmed.match(/^(\d+)\.\s+(.*)/)
-        if (numMatch) {
-          return (
-            <div key={lineIdx} className="flex items-start gap-1.5 ml-1">
-              <span className="text-purple-600 dark:text-purple-400 font-bold text-[11px]">{numMatch[1]}.</span>
-              <span>{formatInlineMarkdown(numMatch[2])}</span>
-            </div>
-          )
-        }
-
-        return <p key={lineIdx}>{formatInlineMarkdown(line)}</p>
-      })}
-    </div>
-  )
-}
-
-/**
- * Parses inline Markdown including [Label](url) Router links, bold **text**, and `code`.
- */
-function formatInlineMarkdown(text) {
-  if (!text) return ''
-
-  // Split by markdown links, bold text, and inline code
-  const tokens = text.split(/(\[.*?\]\(.*?\)|\*\*.*?\*\*|`.*?`)/g)
-
-  return tokens.map((token, i) => {
-    // 1. Markdown Link: [Label](url)
-    const linkMatch = token.match(/^\[(.*?)\]\((.*?)\)$/)
-    if (linkMatch) {
-      const label = linkMatch[1]
-      const url = linkMatch[2]
-
-      if (url.startsWith('/') || !url.startsWith('http')) {
-        return (
-          <Link
-            key={i}
-            to={url}
-            className="inline-flex items-center gap-1 font-bold text-purple-700 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/60 border border-purple-300/80 dark:border-purple-500/40 px-2 py-0.5 rounded-lg shadow-2xs hover:bg-purple-200 dark:hover:bg-purple-900/80 hover:text-purple-900 dark:hover:text-white transition cursor-pointer my-0.5"
-          >
-            <span>{label}</span>
-            <HugeiconsIcon icon={ArrowRight01Icon} size={11} className="inline ml-0.5 text-purple-600 dark:text-purple-400" />
-          </Link>
-        )
-      }
-
-      return (
-        <a
-          key={i}
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-bold text-purple-700 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/60 border border-purple-300/80 dark:border-purple-500/40 px-2 py-0.5 rounded-lg shadow-2xs hover:bg-purple-200 dark:hover:bg-purple-900/80 hover:text-purple-900 dark:hover:text-white transition cursor-pointer my-0.5"
-        >
-          <span>{label}</span>
-          <HugeiconsIcon icon={ArrowRight01Icon} size={11} className="inline ml-0.5 text-purple-600 dark:text-purple-400" />
-        </a>
-      )
-    }
-
-    // 2. Bold text: **text**
-    if (token.startsWith('**') && token.endsWith('**') && token.length >= 4) {
-      return (
-        <strong key={i} className="font-bold text-gray-900 dark:text-white">
-          {token.slice(2, -2)}
-        </strong>
-      )
-    }
-
-    // 3. Inline code: `code`
-    if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
-      return (
-        <code
-          key={i}
-          className="rounded-md bg-purple-100 text-purple-800 border border-purple-200 dark:bg-purple-500/20 dark:text-purple-200 dark:border-purple-500/30 px-1 py-0.5 font-mono text-[11px]"
-        >
-          {token.slice(1, -1)}
-        </code>
-      )
-    }
-
-    return token
-  })
 }
