@@ -238,7 +238,7 @@ export default function OffersPage() {
         className="
           hexa-container
 
-          py-8
+          py-4
           sm:py-10
         "
       >
@@ -249,19 +249,21 @@ export default function OffersPage() {
         <section
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
+          style={{ clipPath: 'inset(0 round var(--offer-hero-radius))' }}
           className="
+            [--offer-hero-radius:16px] sm:[--offer-hero-radius:24px]
             group
 
             relative
 
-            min-h-[320px]
+            aspect-video min-h-[168px] sm:aspect-auto
 
             overflow-hidden
 
-            rounded-[24px]
+            isolate rounded-2xl sm:rounded-[24px]
 
-            border
-            border-[var(--hexa-border)]
+            sm:border
+            sm:border-[var(--hexa-border)]
 
             bg-[#111014]
 
@@ -315,9 +317,9 @@ export default function OffersPage() {
 
               bg-gradient-to-r
 
-              from-black/90
-              via-black/65
-              to-black/20
+              from-black/60 sm:from-black/90
+              via-black/25 sm:via-black/65
+              to-transparent sm:to-black/20
             "
           />
 
@@ -330,7 +332,7 @@ export default function OffersPage() {
 
               bg-gradient-to-t
 
-              from-black/55
+              from-black/35 sm:from-black/55
               via-transparent
               to-black/10
             "
@@ -342,17 +344,16 @@ export default function OffersPage() {
 
           <div
             className="
-              relative
+              absolute inset-0 sm:relative sm:inset-auto
               z-10
 
               flex
-              min-h-[320px]
+              min-h-0
               max-w-[680px]
               flex-col
               justify-center
 
-              px-5
-              py-10
+              px-4 pt-3 pb-8 sm:py-10
 
               sm:min-h-[360px]
               sm:px-8
@@ -365,7 +366,7 @@ export default function OffersPage() {
 
             <div
               className="
-                inline-flex
+                hidden sm:inline-flex
                 w-fit
                 items-center
                 gap-2
@@ -400,11 +401,11 @@ export default function OffersPage() {
 
             <h1
               className="
-                mt-5
+                mt-0 sm:mt-5
 
                 max-w-[620px]
 
-                text-[34px]
+                line-clamp-2 text-[21px] sm:line-clamp-none
                 font-black
                 leading-[1.03]
                 tracking-[-0.045em]
@@ -422,7 +423,7 @@ export default function OffersPage() {
 
             <p
               className="
-                mt-4
+                hidden sm:block mt-4
 
                 max-w-[540px]
 
@@ -441,12 +442,12 @@ export default function OffersPage() {
 
             <div
               className="
-                mt-7
+                mt-3 sm:mt-7
 
                 flex
                 flex-wrap
                 items-center
-                gap-3
+                gap-2 sm:gap-3
               "
             >
               <Link
@@ -455,18 +456,18 @@ export default function OffersPage() {
                   group/button
 
                   inline-flex
-                  h-11
+                  h-8 sm:h-11
                   transform-gpu
                   items-center
                   gap-2
 
-                  rounded-xl
+                  rounded-lg sm:rounded-xl
 
                   bg-purple-600
 
-                  px-4
+                  px-3 sm:px-4
 
-                  text-[13px]
+                  text-[11px] sm:text-[13px]
                   font-semibold
                   text-white
 
@@ -485,6 +486,7 @@ export default function OffersPage() {
                     ShoppingBag01Icon
                   }
                   size={17}
+                  className="hidden sm:block"
                   strokeWidth={1.8}
                 />
 
@@ -497,7 +499,7 @@ export default function OffersPage() {
                   size={15}
                   strokeWidth={1.9}
                   className="
-                    transition-transform
+                    hidden sm:block transition-transform
                     duration-150
 
                     group-hover/button:translate-x-0.5
@@ -509,7 +511,7 @@ export default function OffersPage() {
                 totalOffers > 0 && (
                   <span
                     className="
-                      rounded-xl
+                      hidden sm:inline-flex rounded-xl
 
                       border
                       border-white/15
@@ -541,31 +543,34 @@ export default function OffersPage() {
           {/* Multi-Banner Carousel Controls (Rendered when > 1 banner)      */}
           {/* ============================================================= */}
           {offerBanners.length > 1 && (
-            <div className="absolute bottom-5 right-5 z-20 flex items-center gap-2 sm:bottom-7 sm:right-8">
+            <div className="absolute bottom-2 left-0 right-0 z-20 flex items-center justify-center gap-2 sm:bottom-7 sm:left-auto sm:right-8">
               {/* Prev Button */}
               <button
                 type="button"
                 onClick={handlePrevSlide}
                 aria-label="Previous offer banner"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/20 bg-black/40 text-white/80 backdrop-blur-md transition hover:bg-black/70 hover:text-white"
+                className="hidden sm:flex h-8 w-8 items-center justify-center rounded-lg border border-white/20 bg-black/40 text-white/80 backdrop-blur-md transition hover:bg-black/70 hover:text-white"
               >
                 <UIIcon icon={ArrowLeft01Icon} size={15} strokeWidth={2} />
               </button>
 
               {/* Slider Dots */}
-              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-white/10 bg-black/30 backdrop-blur-md">
+              <div className="flex items-center gap-1.5 px-2 py-0.5 sm:py-1.5 rounded-full sm:rounded-lg border border-white/10 bg-black/30 backdrop-blur-md">
                 {offerBanners.map((_, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => setActiveBannerIndex(idx)}
                     aria-label={`Go to offer banner slide ${idx + 1}`}
-                    className={`h-2 rounded-full transition-all duration-300 ${
+                    aria-current={idx === activeBannerIndex ? 'true' : undefined}
+                    className={`relative flex h-5 sm:h-2 items-center justify-center rounded-full transition-[width] duration-300 ${
                       idx === activeBannerIndex
-                        ? 'w-6 bg-purple-500'
-                        : 'w-2 bg-white/40 hover:bg-white/70'
+                        ? 'w-6'
+                        : 'w-3 sm:w-2'
                     }`}
-                  />
+                  >
+                    <span className={`block h-1 rounded-full sm:h-2 ${idx === activeBannerIndex ? 'w-full bg-white sm:bg-purple-500' : 'w-1.5 bg-white/40 hover:bg-white/70 sm:w-2'}`} />
+                  </button>
                 ))}
               </div>
 
@@ -574,7 +579,7 @@ export default function OffersPage() {
                 type="button"
                 onClick={handleNextSlide}
                 aria-label="Next offer banner"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/20 bg-black/40 text-white/80 backdrop-blur-md transition hover:bg-black/70 hover:text-white"
+                className="hidden sm:flex h-8 w-8 items-center justify-center rounded-lg border border-white/20 bg-black/40 text-white/80 backdrop-blur-md transition hover:bg-black/70 hover:text-white"
               >
                 <UIIcon icon={ArrowRight01Icon} size={15} strokeWidth={2} />
               </button>
@@ -598,7 +603,7 @@ export default function OffersPage() {
               0 && (
               <section
                 className="
-                  mt-12
+                  mt-7 sm:mt-12
                 "
               >
                 <SectionHeader
@@ -612,10 +617,10 @@ export default function OffersPage() {
 
                 <div
                   className="
-                    mt-6
+                    mt-4 sm:mt-6
 
                     grid
-                    gap-4
+                    gap-2.5 sm:gap-4
 
                     md:grid-cols-2
                   "
@@ -645,8 +650,8 @@ export default function OffersPage() {
                 ${
                   promotions.length >
                   0
-                    ? 'mt-14'
-                    : 'mt-12'
+                    ? 'mt-8 sm:mt-14'
+                    : 'mt-7 sm:mt-12'
                 }
               `}
             >
@@ -661,12 +666,12 @@ export default function OffersPage() {
               0 ? (
                 <div
                   className="
-                    mt-6
+                    mt-4 sm:mt-6
 
                     grid
-                    gap-4
+                    gap-2.5 sm:gap-4
 
-                    sm:grid-cols-2
+                    grid-cols-2 [&>*]:min-w-0
                     xl:grid-cols-3
                   "
                 >
@@ -720,18 +725,18 @@ function PromotionCard({
 
         relative
 
-        min-h-[250px]
+        block min-h-[150px] max-sm:aspect-[2/1]
 
         overflow-hidden
 
-        rounded-[20px]
+        rounded-[14px] sm:rounded-[20px]
 
         border
         border-[var(--hexa-border)]
 
         bg-[var(--hexa-card)]
 
-        p-5
+        p-3.5 sm:p-5
 
         transition-[border-color]
         duration-200
@@ -786,9 +791,9 @@ function PromotionCard({
 
               bg-gradient-to-r
 
-              from-black/85
-              via-black/60
-              to-black/20
+              from-black/65 sm:from-black/85
+              via-black/35 sm:via-black/60
+              to-transparent sm:to-black/20
             "
           />
 
@@ -801,7 +806,7 @@ function PromotionCard({
 
               bg-gradient-to-t
 
-              from-black/45
+              from-black/30 sm:from-black/45
               via-transparent
               to-transparent
             "
@@ -815,19 +820,19 @@ function PromotionCard({
 
       <div
         className="
-          relative
+          absolute inset-3.5 sm:relative sm:inset-auto
           z-10
 
           flex
-          h-full
+          sm:h-full
           max-w-[470px]
           flex-col
-          items-start
+          items-start justify-center sm:justify-start
         "
       >
         <span
           className={`
-            inline-flex
+            hidden sm:inline-flex
             items-center
             gap-1.5
 
@@ -869,11 +874,11 @@ function PromotionCard({
 
         <h2
           className={`
-            mt-4
+            mt-0 sm:mt-4
 
             max-w-md
 
-            text-[26px]
+            line-clamp-2 text-[17px] sm:line-clamp-none sm:text-[26px]
             font-black
             leading-[1.08]
             tracking-[-0.035em]
@@ -894,13 +899,11 @@ function PromotionCard({
         {promotion.description && (
           <p
             className={`
-              mt-3
-
-              line-clamp-3
+              hidden sm:line-clamp-3 mt-3
 
               max-w-md
 
-              text-[13px]
+              text-[12px] sm:text-[13px]
               leading-6
 
               ${
@@ -918,14 +921,14 @@ function PromotionCard({
 
         <span
           className={`
-            mt-auto
-            pt-6
+            mt-3 sm:mt-auto
+            pt-0 sm:pt-6
 
             inline-flex
             items-center
             gap-2
 
-            text-[13px]
+            text-[12px] sm:text-[13px]
             font-semibold
 
             ${
@@ -1021,7 +1024,7 @@ function BundleCard({
 
         overflow-hidden
 
-        rounded-[18px]
+        rounded-xl sm:rounded-[18px]
 
         border
         border-[var(--hexa-border)]
@@ -1102,7 +1105,7 @@ function BundleCard({
             items-start
             justify-between
 
-            p-3
+            p-1.5 sm:p-3
           "
         >
           <span
@@ -1118,10 +1121,10 @@ function BundleCard({
 
               bg-black/45
 
-              px-2.5
-              py-1
+              px-1.5 sm:px-2.5
+              py-0.5 sm:py-1
 
-              text-[10px]
+              text-[9px] sm:text-[10px]
               font-semibold
               text-white
 
@@ -1131,6 +1134,7 @@ function BundleCard({
             <UIIcon
               icon={GiftIcon}
               size={13}
+              className="hidden sm:block"
             />
 
             Bundle
@@ -1143,10 +1147,10 @@ function BundleCard({
 
                 bg-purple-600
 
-                px-2.5
-                py-1
+                px-1.5 sm:px-2.5
+                py-0.5 sm:py-1
 
-                text-[10px]
+                text-[9px] sm:text-[10px]
                 font-bold
 
                 text-white
@@ -1165,19 +1169,19 @@ function BundleCard({
       <div
         className="
           flex
-          flex-1
+          flex-1 min-w-0
           flex-col
 
-          p-5
+          p-2.5 sm:p-5
         "
       >
         <div
           className="
             flex
             items-center
-            gap-2
+            gap-1 sm:gap-2
 
-            text-[10px]
+            text-[9px] sm:text-[10px]
             font-bold
             uppercase
             tracking-[0.11em]
@@ -1196,11 +1200,11 @@ function BundleCard({
 
         <h3
           className="
-            mt-2.5
+            mt-1.5 sm:mt-2.5
 
-            line-clamp-1
+            line-clamp-2 sm:line-clamp-1
 
-            text-[18px]
+            text-[13px] leading-4 sm:text-[18px] sm:leading-normal
             font-bold
             tracking-[-0.025em]
 
@@ -1218,9 +1222,7 @@ function BundleCard({
         {bundle.shortDescription && (
           <p
             className="
-              mt-2
-
-              line-clamp-2
+              hidden sm:line-clamp-2 mt-2
               min-h-10
 
               text-[13px]
@@ -1237,7 +1239,7 @@ function BundleCard({
 
         <div
           className="
-            mt-3
+            mt-2 sm:mt-3
 
             inline-flex
             w-fit
@@ -1251,10 +1253,10 @@ function BundleCard({
 
             bg-[var(--hexa-bg-soft)]
 
-            px-2.5
-            py-1.5
+            px-1.5 sm:px-2.5
+            py-1 sm:py-1.5
 
-            text-[10px]
+            text-[9px] sm:text-[10px]
             font-medium
 
             text-[var(--hexa-muted)]
@@ -1265,11 +1267,7 @@ function BundleCard({
             size={13}
           />
 
-          {itemCount}{' '}
-          {itemCount === 1
-            ? 'product'
-            : 'products'}{' '}
-          included
+          <span>{itemCount} {itemCount === 1 ? 'product' : 'products'}<span className="hidden sm:inline"> included</span></span>
         </div>
 
         {/* ================================================================ */}
@@ -1279,7 +1277,7 @@ function BundleCard({
         <div
           className="
             mt-auto
-            pt-5
+            pt-2.5 sm:pt-5
           "
         >
           <div
@@ -1287,7 +1285,7 @@ function BundleCard({
               border-t
               border-[var(--hexa-border)]
 
-              pt-4
+              pt-2 sm:pt-4
             "
           >
             <div
@@ -1295,13 +1293,13 @@ function BundleCard({
                 flex
                 items-end
                 justify-between
-                gap-4
+                gap-1.5 sm:gap-4
               "
             >
-              <div>
+              <div className="min-w-0 break-words">
                 <p
                   className="
-                    text-[10px]
+                    text-[9px] sm:text-[10px]
                     text-[var(--hexa-muted)]
                   "
                 >
@@ -1315,12 +1313,12 @@ function BundleCard({
                     flex
                     flex-wrap
                     items-baseline
-                    gap-2
+                    gap-1 sm:gap-2
                   "
                 >
                   <span
                     className="
-                      text-[23px]
+                      text-[16px] leading-5 sm:text-[23px] sm:leading-normal
                       font-black
                       tracking-[-0.035em]
 
@@ -1335,7 +1333,7 @@ function BundleCard({
                   {hasDiscount && (
                     <span
                       className="
-                        text-xs
+                        text-[10px] sm:text-xs
 
                         text-[var(--hexa-muted)]
 
@@ -1353,8 +1351,8 @@ function BundleCard({
               <span
                 className="
                   flex
-                  h-9
-                  w-9
+                  h-7 sm:h-9
+                  w-7 sm:w-9
                   shrink-0
                   transform-gpu
                   items-center
@@ -1457,9 +1455,9 @@ function SectionHeader({
 
       <h2
         className="
-          mt-2.5
+          mt-1.5 sm:mt-2.5
 
-          text-[26px]
+          text-[20px] sm:text-[26px]
           font-black
           tracking-[-0.035em]
 
@@ -1476,7 +1474,7 @@ function SectionHeader({
           className="
             mt-2
 
-            text-[13px]
+            text-xs sm:text-[13px]
             leading-5
 
             text-[var(--hexa-muted)]
@@ -1626,13 +1624,13 @@ function OffersSkeleton() {
   return (
     <div
       className="
-        mt-12
+        mt-7 sm:mt-12
       "
     >
       <div
         className="
           grid
-          gap-4
+          gap-2.5 sm:gap-4
 
           md:grid-cols-2
         "
@@ -1644,11 +1642,11 @@ function OffersSkeleton() {
             <div
               key={index}
               className="
-                min-h-[270px]
+                min-h-[150px] max-sm:aspect-[2/1] sm:min-h-[270px]
 
                 animate-pulse
 
-                rounded-[20px]
+                rounded-[14px] sm:rounded-[20px]
 
                 border
                 border-[var(--hexa-border)]
@@ -1662,12 +1660,12 @@ function OffersSkeleton() {
 
       <div
         className="
-          mt-14
+          mt-8 sm:mt-14
 
           grid
-          gap-4
+          gap-2.5 sm:gap-4
 
-          sm:grid-cols-2
+          grid-cols-2
           xl:grid-cols-3
         "
       >
@@ -1678,11 +1676,11 @@ function OffersSkeleton() {
             <div
               key={index}
               className="
-                h-[410px]
+                h-[220px] sm:h-[410px]
 
                 animate-pulse
 
-                rounded-[18px]
+                rounded-xl sm:rounded-[18px]
 
                 border
                 border-[var(--hexa-border)]
