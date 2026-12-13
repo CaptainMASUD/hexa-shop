@@ -6,7 +6,6 @@ import {
  ArrowDown01Icon,
  ArrowRight01Icon,
  FlameIcon,
- FlashIcon,
  GiftIcon,
  HelpCircleIcon,
  PackageIcon,
@@ -137,7 +136,6 @@ export default function HomePage() {
 
  return (
   <div className="min-h-screen overflow-hidden bg-[var(--hexa-bg)] text-[var(--hexa-text)] transition-colors duration-200">
-   {settings?.homepage?.announcement && <AnnouncementBar text={settings.homepage.announcement} />}
    <HeroSection heroBanners={heroBanners} activeBanner={activeBanner} setActiveBanner={setActiveBanner} reduceMotion={reduceMotion} />
    {settings?.homepage?.showCategories !== false && categories.length > 0 && <CategorySection categories={categories} reduceMotion={reduceMotion} />}
    {adBanners.length > 0 && <CampaignSection banners={adBanners.slice(0, 2)} reduceMotion={reduceMotion} />}
@@ -150,17 +148,6 @@ export default function HomePage() {
    {recent.length > 0 && <ProductSection products={recent.slice(0, 4)} kicker="Continue browsing" title="Recently viewed" reduceMotion={reduceMotion} />}
    {settings?.homepage?.showWhyHexa !== false && <WhyHexaSection reduceMotion={reduceMotion} />}
    {settings?.faq?.length > 0 && <FaqSection faqs={settings.faq.slice(0, 6)} reduceMotion={reduceMotion} />}
-  </div>
- )
-}
-
-function AnnouncementBar({ text }) {
- return (
-  <div className="border-b border-[var(--hexa-border)] bg-[var(--hexa-bg-soft)]">
-   <div className="hexa-container flex min-h-8 items-center justify-center gap-2 py-1 text-center text-[11px] font-medium text-purple-500 sm:text-xs">
-    <UIIcon icon={FlashIcon} size={14} strokeWidth={1.9} />
-    <span>{text}</span>
-   </div>
   </div>
  )
 }

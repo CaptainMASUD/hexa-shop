@@ -10,7 +10,7 @@ const schema = new mongoose.Schema({
     ogImage: { type: String, default: '' },
   },
   homepage: {
-    announcement: { type: String, default: 'Secure digital delivery • Verified orders • Fast support' },
+    announcement: { type: String, default: '' },
     showCategories: { type: Boolean, default: true },
     showFeatured: { type: Boolean, default: true },
     showBundles: { type: Boolean, default: true },
