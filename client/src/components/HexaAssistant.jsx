@@ -6,6 +6,7 @@ import {
   RefreshIcon,
   SentIcon,
   ShieldCheckIcon,
+  SparklesIcon,
   ArrowRight01Icon,
   ShoppingBag01Icon,
 } from '@hugeicons/core-free-icons'
@@ -367,8 +368,11 @@ export default function HexaAssistant() {
                             )}
 
                             {prod.reason && (
-                              <span className="mt-1.5 inline-block truncate rounded-md bg-purple-100 dark:bg-purple-900/60 px-1.5 py-0.5 text-[9px] font-medium text-purple-800 dark:text-purple-200 max-w-full">
-                                ✨ {prod.reason}
+                              <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-purple-100 dark:bg-purple-900/60 px-1.5 py-0.5 text-[9px] font-medium text-purple-800 dark:text-purple-200 max-w-full">
+                                <HugeiconsIcon icon={SparklesIcon} size={11} className="shrink-0 text-purple-600 dark:text-purple-300" />
+                                <span className="truncate">
+                                  {String(prod.reason).replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]|\uFE0F/gu, '').trim()}
+                                </span>
                               </span>
                             )}
                           </div>

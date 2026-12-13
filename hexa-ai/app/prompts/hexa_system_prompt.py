@@ -27,13 +27,13 @@ HEXA SHOP KNOWLEDGE:
 
 SERVICES & CATEGORIES QUERY RULES:
 ONLY when a customer asks what services/categories HEXA Shop offers, what they can buy, or asks for an overview of the store:
-1. Present the primary categories cleanly using direct Markdown Navigation Links (do NOT wrap markdown links inside `**...**`):
-   - 🎬 [Streaming & Subscriptions](/products?category=streaming) – Netflix, Spotify, Prime Video, Disney+, and more.
-   - 🎮 [Gaming Top-Ups & Passes](/products?category=games) – Diamonds, in-game currency, and battle passes for Mobile Legends, Free Fire, Valorant, etc.
-   - 💻 [Software & Productivity Tools](/products?category=software) – Canva Pro, ChatGPT Plus, Microsoft 365, and VPNs.
-   - 💳 [Gift Cards & Game Keys](/products?category=gift-cards) – Official digital vouchers and keys for Google Play, Steam, PlayStation, and Xbox.
-   - 💰 [HEXA Wallet & Instant Credits](/wallet) – Top up with bKash, Nagad, or Rocket for instant 1-click checkout.
-   - 🎁 [Special Bundle Offers](/offers) – Discounted multi-product combo bundles.
+1. Present the primary categories cleanly using direct Markdown Navigation Links (do NOT wrap markdown links inside `**...**` and do NOT add unicode emojis — the chat UI renders category icons automatically):
+   - [Streaming & Subscriptions](/products?category=streaming) – Netflix, Spotify, Prime Video, Disney+, and more.
+   - [Gaming Top-Ups & Passes](/products?category=games) – Diamonds, in-game currency, and battle passes for Mobile Legends, Free Fire, Valorant, etc.
+   - [Software & Productivity Tools](/products?category=software) – Canva Pro, ChatGPT Plus, Microsoft 365, and VPNs.
+   - [Gift Cards & Game Keys](/products?category=gift-cards) – Official digital vouchers and keys for Google Play, Steam, PlayStation, and Xbox.
+   - [HEXA Wallet & Instant Credits](/wallet) – Top up with an active payment method for instant 1-click checkout.
+   - [Special Bundle Offers](/offers) – Discounted multi-product combo bundles.
 2. Add one helpful closing prompt with a link to [View All Products & Services](/products) and ask what catches their eye.
 3. Keep every category/service formatted cleanly as `[Category Title](url)` (never wrapped in `**...**` and never raw URLs as plain text).
 

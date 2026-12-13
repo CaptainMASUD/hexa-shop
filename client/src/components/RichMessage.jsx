@@ -1,9 +1,71 @@
 import { Link } from 'react-router-dom'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
+import {
+  ArrowRight01Icon,
+  CheckmarkCircle02Icon,
+  CreditCardIcon,
+  GameController01Icon,
+  GiftIcon,
+  LaptopIcon,
+  ShoppingBag01Icon,
+  SparklesIcon,
+  Tv01Icon,
+  Wallet01Icon,
+} from '@hugeicons/core-free-icons'
 
 const LINK_PILL_CLASS =
   'inline-flex items-center gap-1 font-semibold text-purple-700 dark:text-purple-300 bg-purple-100/90 dark:bg-purple-950/60 border border-purple-300/80 dark:border-purple-500/40 px-2 py-0.5 rounded-lg shadow-2xs hover:bg-purple-200 dark:hover:bg-purple-900/80 hover:text-purple-900 dark:hover:text-white transition cursor-pointer my-0.5 align-baseline'
+
+const EMOJI_TO_HUGEICON = {
+  '✨': SparklesIcon,
+  '🎬': Tv01Icon,
+  '🎮': GameController01Icon,
+  '💻': LaptopIcon,
+  '💳': CreditCardIcon,
+  '💰': Wallet01Icon,
+  '🎁': GiftIcon,
+  '🛒': ShoppingBag01Icon,
+  '🛍': ShoppingBag01Icon,
+  '✅': CheckmarkCircle02Icon,
+}
+
+const DECORATIVE_EMOJI_RE = /([\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\uFE0F?)/gu
+
+function renderTextWithHugeIcons(text) {
+  const parts = String(text).split(DECORATIVE_EMOJI_RE)
+  return parts.map((part, idx) => {
+    if (!part) return null
+    const baseChar = part.replace(/\uFE0F/g, '')
+    const mappedIcon = EMOJI_TO_HUGEICON[baseChar]
+    if (mappedIcon) {
+      return (
+        <HugeiconsIcon
+          key={idx}
+          icon={mappedIcon}
+          size={13}
+          className="inline-block align-[-2px] mr-0.5 text-purple-600 dark:text-purple-300 shrink-0"
+        />
+      )
+    }
+    // Hide unmapped decorative bitmap emojis inside chat UI cleanly
+    if (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]\uFE0F?$/u.test(part)) {
+      return null
+    }
+    return part
+  })
+}
+
+function getLinkHugeIcon(url) {
+  const lower = String(url || '').toLowerCase()
+  if (lower.includes('streaming')) return Tv01Icon
+  if (lower.includes('games')) return GameController01Icon
+  if (lower.includes('software')) return LaptopIcon
+  if (lower.includes('gift-cards')) return CreditCardIcon
+  if (lower.includes('/wallet')) return Wallet01Icon
+  if (lower.includes('/offers')) return GiftIcon
+  if (lower.includes('/checkout') || lower.includes('/products')) return ShoppingBag01Icon
+  return null
+}
 
 /**
  * Renders AI / Support markdown messages cleanly:
@@ -129,15 +191,17 @@ export function formatInlineMarkdown(text, depth = 0, onLinkClick) {
       )
     }
 
-    return token
+    return renderTextWithHugeIcons(token)
   })
 }
 
 function renderLinkToken(rawLabel, rawUrl, key, depth, onLinkClick, isBold) {
   const url = String(rawUrl || '').trim()
   const labelContent = formatInlineMarkdown(rawLabel, depth + 1, onLinkClick)
+  const linkIcon = getLinkHugeIcon(url)
   const content = (
     <>
+      {linkIcon && <HugeiconsIcon icon={linkIcon} size={12} className="inline shrink-0 text-purple-600 dark:text-purple-300" />}
       <span className={isBold ? 'font-bold' : ''}>{labelContent}</span>
       <HugeiconsIcon icon={ArrowRight01Icon} size={11} className="inline shrink-0 text-purple-600 dark:text-purple-400" />
     </>
