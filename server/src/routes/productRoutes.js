@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { listProducts, getProduct, suggestions, createRestockAlert } from '../controllers/productController.js';
+import { listProducts, getProduct, getProductFilters, suggestions, createRestockAlert } from '../controllers/productController.js';
 import { validateQuery, validateBody } from '../middleware/validate.js';
 import { productQuerySchema, restockAlertSchema } from '../validations/schemas.js';
 import { restockAlertLimiter } from '../middleware/rateLimiters.js';
 import { checkFraudBlock } from '../middleware/fraudDetection.js';
 const router = Router();
 router.get('/suggestions', suggestions);
+router.get('/filters', getProductFilters);
 router.get('/', validateQuery(productQuerySchema), listProducts);
 router.get('/:slugOrId', getProduct);
 router.post('/:id/restock-alert', restockAlertLimiter, checkFraudBlock, validateBody(restockAlertSchema), createRestockAlert);

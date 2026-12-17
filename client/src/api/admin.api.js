@@ -1,9 +1,27 @@
 import { api } from './client'
+import { invalidateClientCache } from './apiCache'
+
 export const adminGet = (path, params = {}) => api.get(`/admin${path}`, { params }).then((r) => r.data)
-export const adminPost = (path, payload) => api.post(`/admin${path}`, payload).then((r) => r.data)
-export const adminPut = (path, payload) => api.put(`/admin${path}`, payload).then((r) => r.data)
-export const adminPatch = (path, payload) => api.patch(`/admin${path}`, payload).then((r) => r.data)
-export const adminDelete = (path) => api.delete(`/admin${path}`).then((r) => r.data)
+export const adminPost = (path, payload) =>
+  api.post(`/admin${path}`, payload).then((r) => {
+    invalidateClientCache()
+    return r.data
+  })
+export const adminPut = (path, payload) =>
+  api.put(`/admin${path}`, payload).then((r) => {
+    invalidateClientCache()
+    return r.data
+  })
+export const adminPatch = (path, payload) =>
+  api.patch(`/admin${path}`, payload).then((r) => {
+    invalidateClientCache()
+    return r.data
+  })
+export const adminDelete = (path) =>
+  api.delete(`/admin${path}`).then((r) => {
+    invalidateClientCache()
+    return r.data
+  })
 export const uploadAdminImage = (file, folder = 'uploads') => {
   const data = new FormData()
   data.append('image', file)

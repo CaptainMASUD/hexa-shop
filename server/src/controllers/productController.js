@@ -17,45 +17,108 @@ import serverCache from '../utils/cache.js';
 
 export const PRODUCT_CARD_FIELDS = 'name slug brand thumbnail bannerImage regularPrice salePrice currency productType featured popular newArrival sortOrder ratingAverage reviewCount shortDescription stock allowUnlimitedStock lowStockThreshold variants._id variants.name variants.regularPrice variants.salePrice variants.stock variants.active variants.unlimitedStock variants.duration variants.region variants.platform customFields.name customFields.required customFields.type category soldQuantity createdAt';
 
-const buildProductQuery = async (query, adminMode = false) => {
+export const PRODUCT_TYPE_LABELS = {
+  subscription: 'Streaming / Subscription',
+  game_topup: 'Game Top-Up',
+  game_license: 'Game Key / License',
+  game: 'Game',
+  software_license: 'Software License',
+  software: 'Software',
+  gift_card: 'Gift Card / Voucher',
+  digital_account: 'Digital Account',
+  account: 'Account',
+  license: 'License',
+  'digital-product': 'Digital Product',
+  tool: 'Tool',
+  other: 'Other',
+};
+
+export const formatProductTypeLabel = (type) => {
+  const key = String(type || '').trim();
+  if (!key) return 'Other';
+  if (PRODUCT_TYPE_LABELS[key]) return PRODUCT_TYPE_LABELS[key];
+  return key
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+};
+
+const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const resolveCategoryId = async (rawCategory, adminMode = false) => {
+  const rawCat = String(rawCategory || '').trim();
+  if (!rawCat) return null;
+
+  const normalized = rawCat.toLowerCase();
+  const catCacheKey = `category_lookup:${adminMode ? 'admin' : 'public'}:${normalized}`;
+  const cachedId = serverCache.get(catCacheKey);
+  if (cachedId) return cachedId;
+
+  const statusConstraint = adminMode ? {} : { status: 'active' };
+  let category = null;
+
+  if (mongoose.isValidObjectId(rawCat)) {
+    category = await Category.findOne({ _id: rawCat, ...statusConstraint }).select('_id').lean();
+  }
+  if (!category) {
+    category = await Category.findOne({ slug: normalized, ...statusConstraint }).select('_id').lean();
+  }
+  if (!category) {
+    category = await Category.findOne({
+      name: { $regex: new RegExp(`^${escapeRegex(rawCat)}$`, 'i') },
+      ...statusConstraint,
+    })
+      .select('_id')
+      .lean();
+  }
+
+  if (category?._id) {
+    const idStr = String(category._id);
+    serverCache.set(catCacheKey, idStr, 300, ['categories']);
+    return idStr;
+  }
+
+  return '';
+};
+
+export const buildProductQuery = async (query, adminMode = false) => {
   const filter = adminMode ? {} : { status: 'active' };
+  const andConditions = [];
+
   if (adminMode && query.status && query.status !== 'all') {
     filter.status = query.status;
   }
-  if (query.q) filter.$text = { $search: query.q };
+  if (query.q) {
+    filter.$text = { $search: String(query.q).trim() };
+  }
   if (query.category) {
-    const rawCat = String(query.category).trim();
-    const catCacheKey = `category_lookup:${rawCat}`;
-    let categoryId = serverCache.get(catCacheKey);
-    if (categoryId === null) {
-      const category = mongoose.isValidObjectId(rawCat)
-        ? await Category.findById(rawCat).select('_id').lean()
-        : await Category.findOne({ slug: rawCat }).select('_id').lean();
-      categoryId = category?._id ? String(category._id) : '';
-      serverCache.set(catCacheKey, categoryId, 300, ['categories']);
-    }
+    const categoryId = await resolveCategoryId(query.category, adminMode);
     filter.category = categoryId ? new mongoose.Types.ObjectId(categoryId) : new mongoose.Types.ObjectId();
   }
-  const type = query.productType || query.type;
+  const type = String(query.productType || query.type || '').trim();
   if (type) filter.productType = type;
-  if (query.brand) filter.brand = { $regex: new RegExp(query.brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') };
-  if (query.region) filter['variants.region'] = { $regex: new RegExp(query.region.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') };
-  if (query.platform) filter['variants.platform'] = { $regex: new RegExp(query.platform.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') };
+  if (query.brand) filter.brand = { $regex: new RegExp(`^${escapeRegex(String(query.brand).trim())}$`, 'i') };
+  if (query.region) filter['variants.region'] = { $regex: new RegExp(escapeRegex(String(query.region).trim()), 'i') };
+  if (query.platform) filter['variants.platform'] = { $regex: new RegExp(escapeRegex(String(query.platform).trim()), 'i') };
   if (query.featured) filter.featured = query.featured === 'true';
   if (query.popular) filter.popular = query.popular === 'true';
   if (query.availability === 'in_stock') {
-    filter.$or = [
-      { allowUnlimitedStock: true },
-      { stock: { $gt: 0 } },
-      { variants: { $elemMatch: { $or: [{ unlimitedStock: true }, { stock: { $gt: 0 } }], active: true } } },
-    ];
+    andConditions.push({
+      $or: [
+        { allowUnlimitedStock: true },
+        { stock: { $gt: 0 } },
+        { variants: { $elemMatch: { $or: [{ unlimitedStock: true }, { stock: { $gt: 0 } }], active: true } } },
+      ],
+    });
   }
   if (query.availability === 'out_of_stock') {
-    filter.$and = [
+    andConditions.push(
       { allowUnlimitedStock: { $ne: true } },
       { stock: { $lte: 0 } },
       { variants: { $not: { $elemMatch: { $or: [{ unlimitedStock: true }, { stock: { $gt: 0 } }], active: true } } } },
-    ];
+    );
+  }
+  if (andConditions.length) {
+    filter.$and = andConditions;
   }
   return filter;
 };
@@ -132,7 +195,12 @@ const list = (adminMode = false) => asyncHandler(async (req, res) => {
 
   const filter = await buildProductQuery(req.query, adminMode);
   const limit = Math.min(100, Math.max(1, Number(limitParam || 20)));
-  const needsComputedPrice = minPrice !== undefined || maxPrice !== undefined || sort === 'price_asc' || sort === 'price_desc';
+  const needsComputedPrice =
+    minPrice !== undefined ||
+    maxPrice !== undefined ||
+    sort === 'price_asc' ||
+    sort === 'price_desc' ||
+    sort === 'discount';
 
   if (needsComputedPrice) {
     await ensureEffectivePricesBackfilled();
@@ -205,6 +273,159 @@ const list = (adminMode = false) => asyncHandler(async (req, res) => {
 
 export const listProducts = list(false);
 export const listAdminProducts = list(true);
+
+const IN_STOCK_EXPR = {
+  $or: [
+    { $eq: ['$allowUnlimitedStock', true] },
+    { $gt: ['$stock', 0] },
+    {
+      $gt: [
+        {
+          $size: {
+            $filter: {
+              input: { $ifNull: ['$variants', []] },
+              as: 'v',
+              cond: {
+                $and: [
+                  { $ne: ['$$v.active', false] },
+                  { $or: [{ $eq: ['$$v.unlimitedStock', true] }, { $gt: ['$$v.stock', 0] }] },
+                ],
+              },
+            },
+          },
+        },
+        0,
+      ],
+    },
+  ],
+};
+
+export const getProductFilters = asyncHandler(async (req, res) => {
+  const rawCategory = String(req.query.category || '').trim().toLowerCase();
+  const cacheKey = `products:filters:${rawCategory || 'all'}`;
+  const cached = serverCache.get(cacheKey);
+  if (cached) return success(res, { data: cached });
+
+  await ensureEffectivePricesBackfilled();
+
+  const [activeCategories, categoryCountsRaw, resolvedCategoryId] = await Promise.all([
+    Category.find({ status: 'active' })
+      .select('name slug description image displayOrder')
+      .sort({ displayOrder: 1, name: 1 })
+      .lean(),
+    Product.aggregate([
+      { $match: { status: 'active' } },
+      { $group: { _id: '$category', count: { $sum: 1 } } },
+    ]),
+    rawCategory ? resolveCategoryId(rawCategory, false) : Promise.resolve(null),
+  ]);
+
+  const countByCategoryId = new Map(
+    categoryCountsRaw.map((entry) => [String(entry._id), Number(entry.count || 0)]),
+  );
+
+  const categories = activeCategories.map((cat) => ({
+    _id: cat._id,
+    name: cat.name,
+    slug: cat.slug,
+    description: cat.description || '',
+    image: cat.image || null,
+    productCount: countByCategoryId.get(String(cat._id)) || 0,
+  }));
+
+  const scopeMatch = { status: 'active' };
+  if (rawCategory) {
+    scopeMatch.category = resolvedCategoryId
+      ? new mongoose.Types.ObjectId(resolvedCategoryId)
+      : new mongoose.Types.ObjectId();
+  }
+
+  const [facetResult] = await Product.aggregate([
+    { $match: scopeMatch },
+    {
+      $facet: {
+        productTypes: [
+          { $match: { productType: { $exists: true, $nin: [null, ''] } } },
+          { $group: { _id: '$productType', count: { $sum: 1 } } },
+          { $sort: { count: -1, _id: 1 } },
+        ],
+        brands: [
+          { $match: { brand: { $exists: true, $nin: [null, ''] } } },
+          { $group: { _id: { $trim: { input: '$brand' } }, count: { $sum: 1 } } },
+          { $match: { _id: { $ne: '' } } },
+          { $sort: { count: -1, _id: 1 } },
+        ],
+        platforms: [
+          { $unwind: '$variants' },
+          { $match: { 'variants.active': { $ne: false }, 'variants.platform': { $exists: true, $nin: [null, ''] } } },
+          { $group: { _id: { platform: { $trim: { input: '$variants.platform' } }, productId: '$_id' } } },
+          { $match: { '_id.platform': { $ne: '' } } },
+          { $group: { _id: '$_id.platform', count: { $sum: 1 } } },
+          { $sort: { count: -1, _id: 1 } },
+        ],
+        regions: [
+          { $unwind: '$variants' },
+          { $match: { 'variants.active': { $ne: false }, 'variants.region': { $exists: true, $nin: [null, ''] } } },
+          { $group: { _id: { region: { $trim: { input: '$variants.region' } }, productId: '$_id' } } },
+          { $match: { '_id.region': { $ne: '' } } },
+          { $group: { _id: '$_id.region', count: { $sum: 1 } } },
+          { $sort: { count: -1, _id: 1 } },
+        ],
+        summary: [
+          {
+            $group: {
+              _id: null,
+              total: { $sum: 1 },
+              inStock: { $sum: { $cond: [IN_STOCK_EXPR, 1, 0] } },
+              minPrice: { $min: '$effectivePrice' },
+              maxPrice: { $max: '$effectivePrice' },
+            },
+          },
+        ],
+      },
+    },
+  ]);
+
+  const summary = facetResult?.summary?.[0] || { total: 0, inStock: 0, minPrice: 0, maxPrice: 0 };
+  const total = Number(summary.total || 0);
+  const inStock = Number(summary.inStock || 0);
+
+  const data = {
+    categories,
+    productTypes: (facetResult?.productTypes || []).map((entry) => ({
+      value: entry._id,
+      label: formatProductTypeLabel(entry._id),
+      count: Number(entry.count || 0),
+    })),
+    brands: (facetResult?.brands || []).map((entry) => ({
+      value: entry._id,
+      label: entry._id,
+      count: Number(entry.count || 0),
+    })),
+    platforms: (facetResult?.platforms || []).map((entry) => ({
+      value: entry._id,
+      label: entry._id,
+      count: Number(entry.count || 0),
+    })),
+    regions: (facetResult?.regions || []).map((entry) => ({
+      value: entry._id,
+      label: entry._id,
+      count: Number(entry.count || 0),
+    })),
+    availability: {
+      total,
+      in_stock: inStock,
+      out_of_stock: Math.max(0, total - inStock),
+    },
+    priceRange: {
+      min: Number(summary.minPrice || 0),
+      max: Number(summary.maxPrice || 0),
+    },
+  };
+
+  serverCache.set(cacheKey, data, 120, ['products', 'categories']);
+  return success(res, { data });
+});
 
 export const suggestions = asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim();

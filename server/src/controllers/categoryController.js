@@ -47,7 +47,7 @@ export const listAdminCategories = asyncHandler(async (req, res) => {
 export const createCategory = asyncHandler(async (req, res) => {
   const payload = { ...req.body, slug: toSlug(req.body.slug || req.body.name) };
   const category = await Category.create(payload);
-  serverCache.invalidateTags(['categories', 'home']);
+  serverCache.invalidateTags(['categories', 'products', 'home']);
   await writeAudit(req, 'category_created', 'Category', category._id, { name: category.name });
   return success(res, { status: 201, message: 'Category created successfully', data: category });
 });
@@ -58,7 +58,7 @@ export const updateCategory = asyncHandler(async (req, res) => {
   const oldPublicId = existing.image?.publicId;
   Object.assign(existing, { ...req.body, slug: toSlug(req.body.slug || req.body.name) });
   await existing.save();
-  serverCache.invalidateTags(['categories', 'home']);
+  serverCache.invalidateTags(['categories', 'products', 'home']);
   if (oldPublicId && oldPublicId !== existing.image?.publicId) await destroyImage(oldPublicId);
   await writeAudit(req, 'category_updated', 'Category', existing._id, { name: existing.name });
   return success(res, { message: 'Category updated successfully', data: existing });
@@ -70,7 +70,7 @@ export const archiveCategory = asyncHandler(async (req, res) => {
   const referenced = await Product.exists({ category: category._id });
   category.status = 'archived';
   await category.save();
-  serverCache.invalidateTags(['categories', 'home']);
+  serverCache.invalidateTags(['categories', 'products', 'home']);
   await writeAudit(req, 'category_archived', 'Category', category._id, { hadProducts: Boolean(referenced) });
   return success(res, { message: 'Category archived successfully' });
 });

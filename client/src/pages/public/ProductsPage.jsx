@@ -5,6 +5,7 @@ import {
 } from 'react'
 
 import {
+  useNavigate,
   useParams,
   useSearchParams,
 } from 'react-router-dom'
@@ -30,6 +31,7 @@ import {
 
 import {
   getCategories,
+  getProductFilters,
   getProducts,
 } from '../../api/catalog.api'
 
@@ -43,40 +45,28 @@ import usePageMeta from '../../hooks/usePageMeta'
 
 const EASE = [0.22, 1, 0.36, 1]
 
-const PRODUCT_TYPES = [
-  {
-    value: 'subscription',
-    label: 'Subscription',
+const EMPTY_FILTERS_META = {
+  categories: [],
+  productTypes: [],
+  brands: [],
+  platforms: [],
+  regions: [],
+  availability: {
+    total: 0,
+    in_stock: 0,
+    out_of_stock: 0,
   },
-  {
-    value: 'game',
-    label: 'Game',
+  priceRange: {
+    min: 0,
+    max: 0,
   },
-  {
-    value: 'tool',
-    label: 'Tool',
-  },
-  {
-    value: 'software',
-    label: 'Software',
-  },
-  {
-    value: 'digital-product',
-    label: 'Digital product',
-  },
-  {
-    value: 'account',
-    label: 'Account',
-  },
-  {
-    value: 'license',
-    label: 'License',
-  },
-  {
-    value: 'other',
-    label: 'Other',
-  },
-]
+}
+
+function formatFallbackLabel(value) {
+  return String(value || '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
 
 const SORT_OPTIONS = [
   {
@@ -107,6 +97,7 @@ const SORT_OPTIONS = [
 
 export default function ProductsPage() {
   const { slug } = useParams()
+  const navigate = useNavigate()
 
   const [
     searchParams,
@@ -115,7 +106,8 @@ export default function ProductsPage() {
 
   const reduceMotion = useReducedMotion()
 
-  const [categories, setCategories] = useState([])
+  const [filtersMeta, setFiltersMeta] = useState(EMPTY_FILTERS_META)
+  const [filtersLoading, setFiltersLoading] = useState(true)
 
   const [result, setResult] = useState({
     data: [],
@@ -134,30 +126,63 @@ export default function ProductsPage() {
   )
 
   const paramsKey = searchParams.toString()
+  const activeCategory = (
+    slug ||
+    searchParams.get('category') ||
+    ''
+  ).trim()
+
+  const categories = filtersMeta.categories
 
   /* ====================================================================== */
-  /* Categories                                                             */
+  /* Real Backend Filters & Categories                                      */
   /* ====================================================================== */
 
   useEffect(() => {
     let active = true
+    setFiltersLoading(true)
 
-    getCategories()
-      .then((response) => {
+    getProductFilters(
+      activeCategory
+        ? { category: activeCategory }
+        : {}
+    )
+      .then((data) => {
         if (!active) return
-
-        setCategories(
-          Array.isArray(response)
-            ? response
-            : []
-        )
+        if (data && Array.isArray(data.categories)) {
+          setFiltersMeta({
+            ...EMPTY_FILTERS_META,
+            ...data,
+          })
+          return
+        }
+        return getCategories().then((cats) => {
+          if (!active) return
+          setFiltersMeta((prev) => ({
+            ...prev,
+            categories: Array.isArray(cats) ? cats : [],
+          }))
+        })
       })
-      .catch(() => {})
+      .catch(() => {
+        getCategories()
+          .then((cats) => {
+            if (!active) return
+            setFiltersMeta((prev) => ({
+              ...prev,
+              categories: Array.isArray(cats) ? cats : [],
+            }))
+          })
+          .catch(() => {})
+      })
+      .finally(() => {
+        if (active) setFiltersLoading(false)
+      })
 
     return () => {
       active = false
     }
-  }, [])
+  }, [activeCategory])
 
   /* ====================================================================== */
   /* Products                                                               */
@@ -228,18 +253,15 @@ export default function ProductsPage() {
   /* Current Category                                                       */
   /* ====================================================================== */
 
-  const category =
-    useMemo(
-      () =>
-        categories.find(
-          (item) =>
-            item.slug === slug
-        ),
-      [
-        categories,
-        slug,
-      ]
+  const category = useMemo(() => {
+    if (!activeCategory) return undefined
+    const needle = activeCategory.toLowerCase()
+    return categories.find(
+      (item) =>
+        String(item.slug || '').toLowerCase() === needle ||
+        String(item._id || '').toLowerCase() === needle
     )
+  }, [categories, activeCategory])
 
   /* ====================================================================== */
   /* Page Meta                                                              */
@@ -304,22 +326,53 @@ export default function ProductsPage() {
     update('q', '')
   }
 
+  const selectCategory = (nextSlug) => {
+    const cleaned = String(nextSlug || '').trim()
+    const next = new URLSearchParams()
+
+    const currentQ = searchParams.get('q')
+    const currentSort = searchParams.get('sort')
+    const currentAvailability = searchParams.get('availability')
+
+    if (currentQ) next.set('q', currentQ)
+    if (currentSort) next.set('sort', currentSort)
+    if (currentAvailability) next.set('availability', currentAvailability)
+
+    if (slug) {
+      const searchStr = next.toString()
+      navigate({
+        pathname: cleaned ? `/category/${cleaned}` : '/products',
+        search: searchStr ? `?${searchStr}` : '',
+      })
+      return
+    }
+
+    if (cleaned) {
+      next.set('category', cleaned)
+    }
+
+    setSearchParams(next)
+  }
+
   /* ====================================================================== */
   /* Reset                                                                  */
   /* ====================================================================== */
 
   const resetFilters = () => {
-    const next =
-      new URLSearchParams()
-
-    const search =
-      searchParams.get('q')
+    const next = new URLSearchParams()
+    const search = searchParams.get('q')
 
     if (search) {
-      next.set(
-        'q',
-        search
-      )
+      next.set('q', search)
+    }
+
+    if (slug) {
+      const searchStr = next.toString()
+      navigate({
+        pathname: '/products',
+        search: searchStr ? `?${searchStr}` : '',
+      })
+      return
     }
 
     setSearchParams(next)
@@ -347,46 +400,21 @@ export default function ProductsPage() {
     useMemo(() => {
       let count = 0
 
-      if (
-        searchParams.get(
-          'type'
-        )
-      ) {
-        count += 1
-      }
+      if (activeCategory) count += 1
+      if (searchParams.get('type')) count += 1
+      if (searchParams.get('brand')) count += 1
+      if (searchParams.get('platform')) count += 1
+      if (searchParams.get('region')) count += 1
+      if (searchParams.get('availability')) count += 1
 
-      if (
-        searchParams.get(
-          'availability'
-        )
-      ) {
-        count += 1
-      }
-
-      const sort =
-        searchParams.get(
-          'sort'
-        )
-
-      if (
-        sort &&
-        sort !== 'newest'
-      ) {
-        count += 1
-      }
-
-      if (
-        !slug &&
-        searchParams.get(
-          'category'
-        )
-      ) {
+      const sort = searchParams.get('sort')
+      if (sort && sort !== 'newest') {
         count += 1
       }
 
       return count
     }, [
-      slug,
+      activeCategory,
       searchParams,
     ])
 
@@ -825,6 +853,63 @@ export default function ProductsPage() {
           </div>
 
           {/* ============================================================ */}
+          {/* Real Backend Category Quick Pills                            */}
+          {/* ============================================================ */}
+
+          {categories.length > 0 && (
+            <div
+              role="navigation"
+              aria-label="Product categories"
+              className="mt-4 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar"
+            >
+              <button
+                type="button"
+                onClick={() => selectCategory('')}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  !activeCategory
+                    ? 'border-purple-600 bg-purple-600 text-white shadow-sm'
+                    : 'border-[var(--hexa-border)] bg-[var(--hexa-card)] text-[var(--hexa-text)] hover:border-purple-500/40 hover:text-purple-500'
+                }`}
+              >
+                <span>All</span>
+              </button>
+
+              {categories.map((item) => {
+                const isSelected =
+                  activeCategory &&
+                  (String(item.slug || '').toLowerCase() === activeCategory.toLowerCase() ||
+                    String(item._id || '').toLowerCase() === activeCategory.toLowerCase())
+
+                return (
+                  <button
+                    key={item._id}
+                    type="button"
+                    onClick={() => selectCategory(item.slug)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      isSelected
+                        ? 'border-purple-600 bg-purple-600 text-white shadow-sm'
+                        : 'border-[var(--hexa-border)] bg-[var(--hexa-card)] text-[var(--hexa-text)] hover:border-purple-500/40 hover:text-purple-500'
+                    }`}
+                  >
+                    <span>{item.name}</span>
+                    {typeof item.productCount === 'number' && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : 'bg-purple-500/10 text-purple-600 dark:text-purple-300'
+                        }`}
+                      >
+                        {item.productCount}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {/* ============================================================ */}
           {/* Main Layout                                                  */}
           {/* ============================================================ */}
 
@@ -880,13 +965,11 @@ export default function ProductsPage() {
                 "
               >
                 <FiltersContent
-                  slug={slug}
-                  categories={
-                    categories
-                  }
-                  searchParams={
-                    searchParams
-                  }
+                  activeCategory={category?.slug || activeCategory}
+                  filtersMeta={filtersMeta}
+                  filtersLoading={filtersLoading}
+                  searchParams={searchParams}
+                  onSelectCategory={selectCategory}
                   update={update}
                   animated={false}
                 />
@@ -1487,18 +1570,14 @@ export default function ProductsPage() {
                 )}
 
                 <FiltersContent
-                  slug={slug}
-                  categories={
-                    categories
-                  }
-                  searchParams={
-                    searchParams
-                  }
+                  activeCategory={category?.slug || activeCategory}
+                  filtersMeta={filtersMeta}
+                  filtersLoading={filtersLoading}
+                  searchParams={searchParams}
+                  onSelectCategory={selectCategory}
                   update={update}
                   animated
-                  reduceMotion={
-                    reduceMotion
-                  }
+                  reduceMotion={reduceMotion}
                 />
               </div>
 
@@ -1725,154 +1804,220 @@ function FilterHeader({
 /* ========================================================================== */
 
 function FiltersContent({
-  slug,
-  categories,
+  activeCategory,
+  filtersMeta,
+  filtersLoading,
   searchParams,
+  onSelectCategory,
   update,
   animated = false,
   reduceMotion = false,
 }) {
-  const content = (
-    <>
-      {/* Product type */}
+  const categories = filtersMeta?.categories || []
+  const rawProductTypes = filtersMeta?.productTypes || []
+  const rawBrands = filtersMeta?.brands || []
+  const rawPlatforms = filtersMeta?.platforms || []
+  const rawRegions = filtersMeta?.regions || []
+  const availability = filtersMeta?.availability || {}
 
-      <FilterSelect
-        label="Product type"
-        value={
-          searchParams.get(
-            'type'
-          ) || ''
-        }
-        onChange={(value) =>
-          update(
-            'type',
-            value
-          )
-        }
-      >
-        <option value="">
-          All types
-        </option>
+  const selectedType = searchParams.get('type') || ''
+  const selectedBrand = searchParams.get('brand') || ''
+  const selectedPlatform = searchParams.get('platform') || ''
+  const selectedRegion = searchParams.get('region') || ''
 
-        {PRODUCT_TYPES.map(
-          (type) => (
-            <option
-              key={type.value}
-              value={type.value}
-            >
-              {type.label}
-            </option>
-          )
-        )}
-      </FilterSelect>
+  const productTypes =
+    selectedType && !rawProductTypes.some((t) => t.value === selectedType)
+      ? [{ value: selectedType, label: formatFallbackLabel(selectedType) }, ...rawProductTypes]
+      : rawProductTypes
 
-      {/* Availability */}
+  const brands =
+    selectedBrand && !rawBrands.some((b) => b.value.toLowerCase() === selectedBrand.toLowerCase())
+      ? [{ value: selectedBrand, label: selectedBrand }, ...rawBrands]
+      : rawBrands
 
-      <FilterSelect
-        label="Availability"
-        value={
-          searchParams.get(
-            'availability'
-          ) || 'all'
-        }
-        onChange={(value) =>
-          update(
-            'availability',
-            value === 'all'
-              ? ''
-              : value
-          )
-        }
-      >
-        <option value="all">
-          All products
-        </option>
+  const platforms =
+    selectedPlatform && !rawPlatforms.some((p) => p.value.toLowerCase() === selectedPlatform.toLowerCase())
+      ? [{ value: selectedPlatform, label: selectedPlatform }, ...rawPlatforms]
+      : rawPlatforms
 
-        <option value="in_stock">
-          In stock
-        </option>
+  const regions =
+    selectedRegion && !rawRegions.some((r) => r.value.toLowerCase() === selectedRegion.toLowerCase())
+      ? [{ value: selectedRegion, label: selectedRegion }, ...rawRegions]
+      : rawRegions
 
-        <option value="out_of_stock">
-          Out of stock
-        </option>
-      </FilterSelect>
-
-      {/* Sort */}
-
-      <FilterSelect
-        label="Sort by"
-        value={
-          searchParams.get(
-            'sort'
-          ) || 'newest'
-        }
-        onChange={(value) =>
-          update(
-            'sort',
-            value
-          )
-        }
-      >
-        {SORT_OPTIONS.map(
-          (option) => (
-            <option
-              key={
-                option.value
-              }
-              value={
-                option.value
-              }
-            >
-              {option.label}
-            </option>
-          )
-        )}
-      </FilterSelect>
-
-      {/* Category */}
-
-      {!slug && (
+  const filterBlocks = [
+    {
+      key: 'category',
+      node: (
         <FilterSelect
           label="Category"
-          value={
-            searchParams.get(
-              'category'
-            ) || ''
-          }
-          onChange={(value) =>
-            update(
-              'category',
-              value
-            )
-          }
+          value={activeCategory || ''}
+          onChange={(value) => onSelectCategory(value)}
         >
           <option value="">
-            All categories
+            {filtersLoading && !categories.length ? 'Loading categories...' : 'All categories'}
           </option>
 
-          {categories.map(
-            (item) => (
-              <option
-                key={item._id}
-                value={item.slug}
-              >
-                {item.name}
-              </option>
-            )
-          )}
+          {categories.map((item) => (
+            <option key={item._id} value={item.slug}>
+              {typeof item.productCount === 'number'
+                ? `${item.name} (${item.productCount})`
+                : item.name}
+            </option>
+          ))}
         </FilterSelect>
-      )}
-    </>
-  )
+      ),
+    },
+    ...(productTypes.length > 0
+      ? [
+          {
+            key: 'type',
+            node: (
+              <FilterSelect
+                label="Product type"
+                value={selectedType}
+                onChange={(value) => update('type', value)}
+              >
+                <option value="">All types</option>
+
+                {productTypes.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {typeof type.count === 'number'
+                      ? `${type.label} (${type.count})`
+                      : type.label}
+                  </option>
+                ))}
+              </FilterSelect>
+            ),
+          },
+        ]
+      : []),
+    ...(brands.length > 0
+      ? [
+          {
+            key: 'brand',
+            node: (
+              <FilterSelect
+                label="Brand"
+                value={selectedBrand}
+                onChange={(value) => update('brand', value)}
+              >
+                <option value="">All brands</option>
+
+                {brands.map((brand) => (
+                  <option key={brand.value} value={brand.value}>
+                    {typeof brand.count === 'number'
+                      ? `${brand.label} (${brand.count})`
+                      : brand.label}
+                  </option>
+                ))}
+              </FilterSelect>
+            ),
+          },
+        ]
+      : []),
+    ...(platforms.length > 0
+      ? [
+          {
+            key: 'platform',
+            node: (
+              <FilterSelect
+                label="Platform"
+                value={selectedPlatform}
+                onChange={(value) => update('platform', value)}
+              >
+                <option value="">All platforms</option>
+
+                {platforms.map((platform) => (
+                  <option key={platform.value} value={platform.value}>
+                    {typeof platform.count === 'number'
+                      ? `${platform.label} (${platform.count})`
+                      : platform.label}
+                  </option>
+                ))}
+              </FilterSelect>
+            ),
+          },
+        ]
+      : []),
+    ...(regions.length > 0
+      ? [
+          {
+            key: 'region',
+            node: (
+              <FilterSelect
+                label="Region"
+                value={selectedRegion}
+                onChange={(value) => update('region', value)}
+              >
+                <option value="">All regions</option>
+
+                {regions.map((region) => (
+                  <option key={region.value} value={region.value}>
+                    {typeof region.count === 'number'
+                      ? `${region.label} (${region.count})`
+                      : region.label}
+                  </option>
+                ))}
+              </FilterSelect>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'availability',
+      node: (
+        <FilterSelect
+          label="Availability"
+          value={searchParams.get('availability') || 'all'}
+          onChange={(value) =>
+            update('availability', value === 'all' ? '' : value)
+          }
+        >
+          <option value="all">
+            {typeof availability.total === 'number' && availability.total > 0
+              ? `All products (${availability.total})`
+              : 'All products'}
+          </option>
+
+          <option value="in_stock">
+            {typeof availability.in_stock === 'number' && availability.total > 0
+              ? `In stock (${availability.in_stock})`
+              : 'In stock'}
+          </option>
+
+          <option value="out_of_stock">
+            {typeof availability.out_of_stock === 'number' && availability.total > 0
+              ? `Out of stock (${availability.out_of_stock})`
+              : 'Out of stock'}
+          </option>
+        </FilterSelect>
+      ),
+    },
+    {
+      key: 'sort',
+      node: (
+        <FilterSelect
+          label="Sort by"
+          value={searchParams.get('sort') || 'newest'}
+          onChange={(value) => update('sort', value)}
+        >
+          {SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </FilterSelect>
+      ),
+    },
+  ]
 
   if (!animated) {
     return (
-      <div
-        className="
-          space-y-4
-        "
-      >
-        {content}
+      <div className="space-y-4">
+        {filterBlocks.map((block) => (
+          <div key={block.key}>{block.node}</div>
+        ))}
       </div>
     )
   }
@@ -1885,176 +2030,18 @@ function FiltersContent({
         hidden: {},
         visible: {
           transition: {
-            staggerChildren:
-              reduceMotion
-                ? 0
-                : 0.055,
-            delayChildren:
-              reduceMotion
-                ? 0
-                : 0.08,
+            staggerChildren: reduceMotion ? 0 : 0.055,
+            delayChildren: reduceMotion ? 0 : 0.08,
           },
         },
       }}
-      className="
-        space-y-4
-      "
+      className="space-y-4"
     >
-      <AnimatedFilterItem
-        reduceMotion={
-          reduceMotion
-        }
-      >
-        <FilterSelect
-          label="Product type"
-          value={
-            searchParams.get(
-              'type'
-            ) || ''
-          }
-          onChange={(value) =>
-            update(
-              'type',
-              value
-            )
-          }
-        >
-          <option value="">
-            All types
-          </option>
-
-          {PRODUCT_TYPES.map(
-            (type) => (
-              <option
-                key={
-                  type.value
-                }
-                value={
-                  type.value
-                }
-              >
-                {type.label}
-              </option>
-            )
-          )}
-        </FilterSelect>
-      </AnimatedFilterItem>
-
-      <AnimatedFilterItem
-        reduceMotion={
-          reduceMotion
-        }
-      >
-        <FilterSelect
-          label="Availability"
-          value={
-            searchParams.get(
-              'availability'
-            ) || 'all'
-          }
-          onChange={(value) =>
-            update(
-              'availability',
-              value ===
-                'all'
-                ? ''
-                : value
-            )
-          }
-        >
-          <option value="all">
-            All products
-          </option>
-
-          <option value="in_stock">
-            In stock
-          </option>
-
-          <option value="out_of_stock">
-            Out of stock
-          </option>
-        </FilterSelect>
-      </AnimatedFilterItem>
-
-      <AnimatedFilterItem
-        reduceMotion={
-          reduceMotion
-        }
-      >
-        <FilterSelect
-          label="Sort by"
-          value={
-            searchParams.get(
-              'sort'
-            ) || 'newest'
-          }
-          onChange={(value) =>
-            update(
-              'sort',
-              value
-            )
-          }
-        >
-          {SORT_OPTIONS.map(
-            (option) => (
-              <option
-                key={
-                  option.value
-                }
-                value={
-                  option.value
-                }
-              >
-                {
-                  option.label
-                }
-              </option>
-            )
-          )}
-        </FilterSelect>
-      </AnimatedFilterItem>
-
-      {!slug && (
-        <AnimatedFilterItem
-          reduceMotion={
-            reduceMotion
-          }
-        >
-          <FilterSelect
-            label="Category"
-            value={
-              searchParams.get(
-                'category'
-              ) || ''
-            }
-            onChange={(value) =>
-              update(
-                'category',
-                value
-              )
-            }
-          >
-            <option value="">
-              All categories
-            </option>
-
-            {categories.map(
-              (item) => (
-                <option
-                  key={
-                    item._id
-                  }
-                  value={
-                    item.slug
-                  }
-                >
-                  {item.name}
-                </option>
-              )
-            )}
-          </FilterSelect>
+      {filterBlocks.map((block) => (
+        <AnimatedFilterItem key={block.key} reduceMotion={reduceMotion}>
+          {block.node}
         </AnimatedFilterItem>
-      )}
+      ))}
     </motion.div>
   )
 }
