@@ -23,6 +23,7 @@ import {
   Search01Icon,
   ShoppingBag01Icon,
   Sun03Icon,
+  Tick02Icon,
   UserCircleIcon,
   Wallet02Icon,
 } from '@hugeicons/core-free-icons'
@@ -50,6 +51,7 @@ export default function Header() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [noticeOpen, setNoticeOpen] = useState(false)
+  const [currencyOpen, setCurrencyOpen] = useState(false)
 
   const [query, setQuery] = useState('')
   const [suggestions, setSuggestions] = useState([])
@@ -254,6 +256,7 @@ export default function Header() {
         setNoticeOpen(false)
         setSearchOpen(false)
         setMobileOpen(false)
+        setCurrencyOpen(false)
       }
     }
 
@@ -289,6 +292,7 @@ export default function Header() {
         setProfileOpen(false)
         setNoticeOpen(false)
         setMobileOpen(false)
+        setCurrencyOpen(false)
 
         return
       }
@@ -298,6 +302,7 @@ export default function Header() {
         setProfileOpen(false)
         setNoticeOpen(false)
         setMobileOpen(false)
+        setCurrencyOpen(false)
       }
     }
 
@@ -339,6 +344,7 @@ export default function Header() {
     setNoticeOpen(false)
     setProfileOpen(false)
     setMobileOpen(false)
+    setCurrencyOpen(false)
   }
 
   const toggleNotifications =
@@ -354,6 +360,7 @@ export default function Header() {
 
       setProfileOpen(false)
       setMobileOpen(false)
+      setCurrencyOpen(false)
     }
 
   const toggleProfile = () => {
@@ -363,10 +370,22 @@ export default function Header() {
 
     setNoticeOpen(false)
     setMobileOpen(false)
+    setCurrencyOpen(false)
   }
 
   const toggleMobile = () => {
     setMobileOpen(
+      (current) => !current
+    )
+
+    setSearchOpen(false)
+    setProfileOpen(false)
+    setNoticeOpen(false)
+    setCurrencyOpen(false)
+  }
+
+  const toggleCurrency = () => {
+    setCurrencyOpen(
       (current) => !current
     )
 
@@ -521,83 +540,19 @@ export default function Header() {
             sm:gap-1
           "
         >
-          {/* Currency */}
+          {/* Currency (Custom shadcn/ui-style Select Popover) */}
 
-          <div
-            className="
-              relative
-              hidden
-              sm:block
-            "
-          >
-            <select
-              value={currency}
-              onChange={(event) =>
-                setCurrency(
-                  event.target.value
-                )
-              }
-              aria-label="Currency"
-              className="
-                h-9
-                min-w-[76px]
-                cursor-pointer
-                appearance-none
-
-                rounded-xl
-
-                border
-                border-[var(--hexa-border)]
-
-                bg-[var(--hexa-card)]
-
-                py-0
-                pl-3
-                pr-7
-
-                text-[13px]
-                font-medium
-                tracking-[-0.01em]
-                text-[var(--hexa-text)]
-
-                outline-none
-
-                transition-[border-color,background-color]
-                duration-150
-                ease-out
-
-                hover:border-purple-500/40
-                hover:bg-purple-500/[0.04]
-
-                focus:border-purple-500/50
-                focus:ring-2
-                focus:ring-purple-500/10
-              "
-            >
-              {currencies.map(
-                (entry) => (
-                  <option
-                    key={entry.code}
-                    value={entry.code}
-                  >
-                    {entry.code}
-                  </option>
-                )
-              )}
-            </select>
-
-            <UIIcon
-              icon={ArrowDown01Icon}
-              size={13}
-              strokeWidth={1.8}
-              className="
-                pointer-events-none
-                absolute
-                right-2.5
-                top-1/2
-                -translate-y-1/2
-                text-[var(--hexa-muted)]
-              "
+          <div className="relative hidden sm:block">
+            <CurrencyDropdown
+              currency={currency}
+              currencies={currencies}
+              open={currencyOpen}
+              onToggle={toggleCurrency}
+              onSelect={(code) => {
+                setCurrency(code)
+                setCurrencyOpen(false)
+              }}
+              onClose={() => setCurrencyOpen(false)}
             />
           </div>
 
@@ -1536,21 +1491,22 @@ export default function Header() {
           </div>
 
           <div className="sm:hidden">
-            <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-[var(--hexa-muted)]">
+            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--hexa-muted)]">
               Currency
-            </label>
-            <select
-              value={currency}
-              onChange={(event) => setCurrency(event.target.value)}
-              aria-label="Mobile currency selector"
-              className="h-9 w-full rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-bg)] px-3 text-xs font-semibold text-[var(--hexa-text)] outline-none focus:border-purple-500"
-            >
-              {currencies.map((entry) => (
-                <option key={entry.code} value={entry.code}>
-                  {entry.code}
-                </option>
-              ))}
-            </select>
+            </p>
+            <CurrencyDropdown
+              currency={currency}
+              currencies={currencies}
+              open={currencyOpen}
+              onToggle={toggleCurrency}
+              onSelect={(code) => {
+                setCurrency(code)
+                setCurrencyOpen(false)
+              }}
+              onClose={() => setCurrencyOpen(false)}
+              placement="top"
+              fullWidth
+            />
           </div>
 
           {user && (
@@ -2297,6 +2253,219 @@ function NotificationDropdown({
             </p>
           </div>
         )}
+      </div>
+    </div>
+  )
+}
+
+/* ======================================================================== */
+/* Custom shadcn/ui-Style Currency Dropdown                                 */
+/* ======================================================================== */
+
+function CurrencyDropdown({
+  currency,
+  currencies = [],
+  open,
+  onToggle,
+  onSelect,
+  onClose,
+  placement = 'bottom',
+  fullWidth = false,
+}) {
+  const [highlightedIndex, setHighlightedIndex] = useState(() =>
+    Math.max(0, currencies.findIndex((entry) => entry.code === currency))
+  )
+
+  useEffect(() => {
+    if (open) {
+      const idx = currencies.findIndex((entry) => entry.code === currency)
+      setHighlightedIndex(idx >= 0 ? idx : 0)
+    }
+  }, [open, currency, currencies])
+
+  const selectedEntry =
+    currencies.find((entry) => entry.code === currency) || currencies[0] || { code: currency || 'BDT', symbol: '৳' }
+
+  const handleKeyDown = (event) => {
+    if (!currencies.length) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (!open) {
+        onToggle()
+        return
+      }
+      setHighlightedIndex((prev) => (prev + 1) % currencies.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        onToggle()
+        return
+      }
+      setHighlightedIndex((prev) => (prev - 1 + currencies.length) % currencies.length)
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      if (open) {
+        event.preventDefault()
+        const target = currencies[highlightedIndex]
+        if (target) onSelect(target.code)
+      }
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      onClose()
+    }
+  }
+
+  return (
+    <div className={`relative ${fullWidth ? 'w-full' : ''}`} onKeyDown={handleKeyDown}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Select currency"
+        className={`
+          group
+          flex
+          h-9
+          ${fullWidth ? 'w-full justify-between' : 'min-w-[92px] justify-between'}
+          items-center
+          gap-2
+          rounded-xl
+          border
+          bg-[var(--hexa-card)]
+          px-3
+          text-[13px]
+          font-medium
+          tracking-[-0.01em]
+          text-[var(--hexa-text)]
+          transition-[border-color,background-color,box-shadow]
+          duration-150
+          ease-out
+          cursor-pointer
+          focus-visible:outline-none
+          focus-visible:ring-2
+          focus-visible:ring-purple-500/30
+          ${
+            open
+              ? 'border-purple-500/60 ring-2 ring-purple-500/20'
+              : 'border-[var(--hexa-border)] hover:border-purple-500/40 hover:bg-purple-500/[0.04]'
+          }
+        `}
+      >
+        <span className="inline-flex items-center gap-1.5 leading-none">
+          {selectedEntry.symbol && (
+            <span className="text-[12px] font-semibold text-purple-500 dark:text-purple-400">
+              {selectedEntry.symbol}
+            </span>
+          )}
+          <span>{selectedEntry.code}</span>
+        </span>
+
+        <UIIcon
+          icon={ArrowDown01Icon}
+          size={14}
+          strokeWidth={1.9}
+          className={`
+            shrink-0
+            text-[var(--hexa-muted)]
+            transition-transform
+            duration-200
+            ease-out
+            ${open ? 'rotate-180 text-purple-500' : 'group-hover:text-[var(--hexa-text)]'}
+          `}
+        />
+      </button>
+
+      {/* shadcn/ui Popover Menu */}
+      <div
+        role="listbox"
+        aria-label="Currency options"
+        className={`
+          hexa-dropdown
+          absolute
+          ${placement === 'top' ? 'bottom-full mb-1.5 origin-bottom' : 'top-full mt-1.5 origin-top'}
+          right-0
+          z-[150]
+          ${fullWidth ? 'w-full' : 'min-w-[148px]'}
+          overflow-hidden
+          !rounded-xl
+          p-1
+          shadow-[0_12px_32px_rgba(0,0,0,0.28)]
+          transform-gpu
+          transition-[opacity,transform,visibility]
+          duration-150
+          ease-out
+          ${
+            open
+              ? 'visible translate-y-0 scale-100 opacity-100'
+              : 'pointer-events-none invisible -translate-y-1 scale-[0.97] opacity-0'
+          }
+        `}
+      >
+        <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--hexa-muted)]">
+          Currency
+        </div>
+
+        <div className="flex flex-col gap-0.5">
+          {currencies.map((entry, index) => {
+            const isSelected = entry.code === selectedEntry.code
+            const isHighlighted = index === highlightedIndex
+
+            return (
+              <button
+                key={entry.code}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onMouseEnter={() => setHighlightedIndex(index)}
+                onClick={() => onSelect(entry.code)}
+                className={`
+                  flex
+                  w-full
+                  items-center
+                  justify-between
+                  gap-2
+                  rounded-lg
+                  px-2.5
+                  py-1.5
+                  text-left
+                  text-[13px]
+                  transition-colors
+                  duration-100
+                  cursor-pointer
+                  ${
+                    isSelected
+                      ? 'bg-purple-500/[0.14] font-semibold text-purple-600 dark:text-purple-300'
+                      : isHighlighted
+                      ? 'bg-purple-500/[0.08] font-medium text-[var(--hexa-text)]'
+                      : 'font-normal text-[var(--hexa-text)] hover:bg-purple-500/[0.08]'
+                  }
+                `}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <span
+                    className={`flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-bold ${
+                      isSelected
+                        ? 'bg-purple-500/20 text-purple-600 dark:text-purple-300'
+                        : 'bg-[var(--hexa-surface)] text-[var(--hexa-muted)]'
+                    }`}
+                  >
+                    {entry.symbol || entry.code.slice(0, 1)}
+                  </span>
+                  <span>{entry.code}</span>
+                </span>
+
+                {isSelected && (
+                  <UIIcon
+                    icon={Tick02Icon}
+                    size={15}
+                    strokeWidth={2.2}
+                    className="shrink-0 text-purple-600 dark:text-purple-400"
+                  />
+                )}
+              </button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

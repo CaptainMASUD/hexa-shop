@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 
@@ -27,6 +28,7 @@ import {
   Cancel01Icon,
   FilterHorizontalIcon,
   Search01Icon,
+  Tick02Icon,
 } from '@hugeicons/core-free-icons'
 
 import {
@@ -1813,6 +1815,20 @@ function FiltersContent({
   animated = false,
   reduceMotion = false,
 }) {
+  const [openKey, setOpenKey] = useState(null)
+  const containerRef = useRef(null)
+
+  useEffect(() => {
+    if (!openKey) return undefined
+    const handlePointerDown = (event) => {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setOpenKey(null)
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    return () => document.removeEventListener('mousedown', handlePointerDown)
+  }, [openKey])
+
   const categories = filtersMeta?.categories || []
   const rawProductTypes = filtersMeta?.productTypes || []
   const rawBrands = filtersMeta?.brands || []
@@ -1845,6 +1861,67 @@ function FiltersContent({
       ? [{ value: selectedRegion, label: selectedRegion }, ...rawRegions]
       : rawRegions
 
+  const categoryOptions = [
+    {
+      value: '',
+      label: filtersLoading && !categories.length ? 'Loading categories...' : 'All categories',
+    },
+    ...categories.map((item) => ({
+      value: item.slug,
+      label: item.name,
+      count: typeof item.productCount === 'number' ? item.productCount : undefined,
+    })),
+  ]
+
+  const typeOptions = [
+    { value: '', label: 'All types' },
+    ...productTypes.map((type) => ({
+      value: type.value,
+      label: type.label,
+      count: typeof type.count === 'number' ? type.count : undefined,
+    })),
+  ]
+
+  const brandOptions = [
+    { value: '', label: 'All brands' },
+    ...brands.map((brand) => ({
+      value: brand.value,
+      label: brand.label,
+      count: typeof brand.count === 'number' ? brand.count : undefined,
+    })),
+  ]
+
+  const platformOptions = [
+    { value: '', label: 'All platforms' },
+    ...platforms.map((platform) => ({
+      value: platform.value,
+      label: platform.label,
+      count: typeof platform.count === 'number' ? platform.count : undefined,
+    })),
+  ]
+
+  const regionOptions = [
+    { value: '', label: 'All regions' },
+    ...regions.map((region) => ({
+      value: region.value,
+      label: region.label,
+      count: typeof region.count === 'number' ? region.count : undefined,
+    })),
+  ]
+
+  const hasAvailCounts = typeof availability.total === 'number' && availability.total > 0
+  const availabilityOptions = [
+    { value: 'all', label: 'All products', count: hasAvailCounts ? availability.total : undefined },
+    { value: 'in_stock', label: 'In stock', count: hasAvailCounts ? availability.in_stock : undefined },
+    { value: 'out_of_stock', label: 'Out of stock', count: hasAvailCounts ? availability.out_of_stock : undefined },
+  ]
+
+  const makeProps = (key) => ({
+    open: openKey === key,
+    onToggle: () => setOpenKey((prev) => (prev === key ? null : key)),
+    onClose: () => setOpenKey(null),
+  })
+
   const filterBlocks = [
     {
       key: 'category',
@@ -1852,20 +1929,13 @@ function FiltersContent({
         <FilterSelect
           label="Category"
           value={activeCategory || ''}
-          onChange={(value) => onSelectCategory(value)}
-        >
-          <option value="">
-            {filtersLoading && !categories.length ? 'Loading categories...' : 'All categories'}
-          </option>
-
-          {categories.map((item) => (
-            <option key={item._id} value={item.slug}>
-              {typeof item.productCount === 'number'
-                ? `${item.name} (${item.productCount})`
-                : item.name}
-            </option>
-          ))}
-        </FilterSelect>
+          options={categoryOptions}
+          onChange={(value) => {
+            onSelectCategory(value)
+            setOpenKey(null)
+          }}
+          {...makeProps('category')}
+        />
       ),
     },
     ...(productTypes.length > 0
@@ -1876,18 +1946,13 @@ function FiltersContent({
               <FilterSelect
                 label="Product type"
                 value={selectedType}
-                onChange={(value) => update('type', value)}
-              >
-                <option value="">All types</option>
-
-                {productTypes.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {typeof type.count === 'number'
-                      ? `${type.label} (${type.count})`
-                      : type.label}
-                  </option>
-                ))}
-              </FilterSelect>
+                options={typeOptions}
+                onChange={(value) => {
+                  update('type', value)
+                  setOpenKey(null)
+                }}
+                {...makeProps('type')}
+              />
             ),
           },
         ]
@@ -1900,18 +1965,13 @@ function FiltersContent({
               <FilterSelect
                 label="Brand"
                 value={selectedBrand}
-                onChange={(value) => update('brand', value)}
-              >
-                <option value="">All brands</option>
-
-                {brands.map((brand) => (
-                  <option key={brand.value} value={brand.value}>
-                    {typeof brand.count === 'number'
-                      ? `${brand.label} (${brand.count})`
-                      : brand.label}
-                  </option>
-                ))}
-              </FilterSelect>
+                options={brandOptions}
+                onChange={(value) => {
+                  update('brand', value)
+                  setOpenKey(null)
+                }}
+                {...makeProps('brand')}
+              />
             ),
           },
         ]
@@ -1924,18 +1984,13 @@ function FiltersContent({
               <FilterSelect
                 label="Platform"
                 value={selectedPlatform}
-                onChange={(value) => update('platform', value)}
-              >
-                <option value="">All platforms</option>
-
-                {platforms.map((platform) => (
-                  <option key={platform.value} value={platform.value}>
-                    {typeof platform.count === 'number'
-                      ? `${platform.label} (${platform.count})`
-                      : platform.label}
-                  </option>
-                ))}
-              </FilterSelect>
+                options={platformOptions}
+                onChange={(value) => {
+                  update('platform', value)
+                  setOpenKey(null)
+                }}
+                {...makeProps('platform')}
+              />
             ),
           },
         ]
@@ -1948,18 +2003,13 @@ function FiltersContent({
               <FilterSelect
                 label="Region"
                 value={selectedRegion}
-                onChange={(value) => update('region', value)}
-              >
-                <option value="">All regions</option>
-
-                {regions.map((region) => (
-                  <option key={region.value} value={region.value}>
-                    {typeof region.count === 'number'
-                      ? `${region.label} (${region.count})`
-                      : region.label}
-                  </option>
-                ))}
-              </FilterSelect>
+                options={regionOptions}
+                onChange={(value) => {
+                  update('region', value)
+                  setOpenKey(null)
+                }}
+                {...makeProps('region')}
+              />
             ),
           },
         ]
@@ -1970,28 +2020,13 @@ function FiltersContent({
         <FilterSelect
           label="Availability"
           value={searchParams.get('availability') || 'all'}
-          onChange={(value) =>
+          options={availabilityOptions}
+          onChange={(value) => {
             update('availability', value === 'all' ? '' : value)
-          }
-        >
-          <option value="all">
-            {typeof availability.total === 'number' && availability.total > 0
-              ? `All products (${availability.total})`
-              : 'All products'}
-          </option>
-
-          <option value="in_stock">
-            {typeof availability.in_stock === 'number' && availability.total > 0
-              ? `In stock (${availability.in_stock})`
-              : 'In stock'}
-          </option>
-
-          <option value="out_of_stock">
-            {typeof availability.out_of_stock === 'number' && availability.total > 0
-              ? `Out of stock (${availability.out_of_stock})`
-              : 'Out of stock'}
-          </option>
-        </FilterSelect>
+            setOpenKey(null)
+          }}
+          {...makeProps('availability')}
+        />
       ),
     },
     {
@@ -2000,23 +2035,27 @@ function FiltersContent({
         <FilterSelect
           label="Sort by"
           value={searchParams.get('sort') || 'newest'}
-          onChange={(value) => update('sort', value)}
-        >
-          {SORT_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </FilterSelect>
+          options={SORT_OPTIONS}
+          onChange={(value) => {
+            update('sort', value)
+            setOpenKey(null)
+          }}
+          {...makeProps('sort')}
+        />
       ),
     },
   ]
 
   if (!animated) {
     return (
-      <div className="space-y-4">
+      <div ref={containerRef} className="space-y-4">
         {filterBlocks.map((block) => (
-          <div key={block.key}>{block.node}</div>
+          <div
+            key={block.key}
+            className={`relative ${openKey === block.key ? 'z-40' : 'z-10'}`}
+          >
+            {block.node}
+          </div>
         ))}
       </div>
     )
@@ -2024,6 +2063,7 @@ function FiltersContent({
 
   return (
     <motion.div
+      ref={containerRef}
       initial="hidden"
       animate="visible"
       variants={{
@@ -2038,7 +2078,11 @@ function FiltersContent({
       className="space-y-4"
     >
       {filterBlocks.map((block) => (
-        <AnimatedFilterItem key={block.key} reduceMotion={reduceMotion}>
+        <AnimatedFilterItem
+          key={block.key}
+          reduceMotion={reduceMotion}
+          isElevated={openKey === block.key}
+        >
           {block.node}
         </AnimatedFilterItem>
       ))}
@@ -2053,9 +2097,11 @@ function FiltersContent({
 function AnimatedFilterItem({
   children,
   reduceMotion,
+  isElevated = false,
 }) {
   return (
     <motion.div
+      className={`relative ${isElevated ? 'z-40' : 'z-10'}`}
       variants={{
         hidden:
           reduceMotion
@@ -2085,103 +2131,236 @@ function AnimatedFilterItem({
 }
 
 /* ========================================================================== */
-/* Filter Select                                                              */
+/* Custom shadcn/ui-Style Filter Dropdown                                     */
 /* ========================================================================== */
 
 function FilterSelect({
   label,
   value,
+  options = [],
   onChange,
-  children,
+  open = false,
+  onToggle,
+  onClose,
 }) {
+  const triggerRef = useRef(null)
+  const [openUpward, setOpenUpward] = useState(false)
+  const [highlightedIndex, setHighlightedIndex] = useState(() =>
+    Math.max(0, options.findIndex((opt) => String(opt.value) === String(value)))
+  )
+
+  useEffect(() => {
+    if (!open) return
+    const idx = options.findIndex((opt) => String(opt.value) === String(value))
+    setHighlightedIndex(idx >= 0 ? idx : 0)
+
+    if (triggerRef.current && typeof window !== 'undefined') {
+      const rect = triggerRef.current.getBoundingClientRect()
+      const spaceBelow = window.innerHeight - rect.bottom
+      const spaceAbove = rect.top
+      setOpenUpward(spaceBelow < 220 && spaceAbove > spaceBelow)
+    }
+  }, [open, value, options])
+
+  const selectedOption =
+    options.find((opt) => String(opt.value) === String(value)) ||
+    options[0] || { value: '', label: 'Select...' }
+
+  const handleKeyDown = (event) => {
+    if (!options.length) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (!open) {
+        onToggle()
+        return
+      }
+      setHighlightedIndex((prev) => (prev + 1) % options.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) {
+        onToggle()
+        return
+      }
+      setHighlightedIndex((prev) => (prev - 1 + options.length) % options.length)
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      if (open) {
+        event.preventDefault()
+        const target = options[highlightedIndex]
+        if (target) onChange(target.value)
+      }
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      event.stopPropagation()
+      onClose()
+    }
+  }
+
   return (
-    <label
-      className="
-        block
-      "
-    >
-      <span
-        className="
-          mb-1.5
-          block
-
-          text-[11px]
-          font-medium
-
-          text-[var(--hexa-text-soft)]
-        "
-      >
+    <div className="block" onKeyDown={handleKeyDown}>
+      <span className="mb-1.5 block text-[11px] font-medium text-[var(--hexa-text-soft)]">
         {label}
       </span>
 
-      <div
-        className="
-          group
-          relative
-        "
-      >
-        <select
-          value={value}
-          onChange={(event) =>
-            onChange(
-              event.target.value
-            )
-          }
-          className="
-            hexa-input
-
-            !h-10
-            !w-full
-            !cursor-pointer
-            !appearance-none
-            !rounded-xl
-
-            !py-0
-            !pl-3
-            !pr-9
-
+      <div className="relative">
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={onToggle}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={label}
+          className={`
+            group
+            flex
+            h-10
+            w-full
+            items-center
+            justify-between
+            gap-2
+            rounded-xl
+            border
+            bg-[var(--hexa-card)]
+            px-3
+            text-left
             text-[13px]
-            font-normal
-
+            font-medium
             text-[var(--hexa-text)]
-
-            transition-[border-color,box-shadow,background-color]
+            transition-[border-color,background-color,box-shadow]
             duration-150
-
-            hover:!border-purple-500/25
-
-            focus:!border-purple-500/50
-            focus:!shadow-[0_0_0_3px_rgba(147,51,234,0.06)]
-          "
+            ease-out
+            cursor-pointer
+            focus-visible:outline-none
+            focus-visible:ring-2
+            focus-visible:ring-purple-500/30
+            ${
+              open
+                ? 'border-purple-500/60 ring-2 ring-purple-500/20'
+                : 'border-[var(--hexa-border)] hover:border-purple-500/35 hover:bg-purple-500/[0.04]'
+            }
+          `}
         >
-          {children}
-        </select>
+          <span className="flex min-w-0 items-center gap-1.5 truncate">
+            <span className="truncate">{selectedOption.label}</span>
+            {typeof selectedOption.count === 'number' && (
+              <span className="shrink-0 rounded-md bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-purple-600 dark:text-purple-300">
+                {selectedOption.count}
+              </span>
+            )}
+          </span>
 
-        <UIIcon
-          icon={
-            ArrowDown01Icon
-          }
-          size={14}
-          strokeWidth={1.8}
-          className="
-            pointer-events-none
+          <UIIcon
+            icon={ArrowDown01Icon}
+            size={14}
+            strokeWidth={1.9}
+            className={`
+              shrink-0
+              text-[var(--hexa-muted)]
+              transition-transform
+              duration-200
+              ease-out
+              ${open ? 'rotate-180 text-purple-500' : 'group-hover:text-[var(--hexa-text)]'}
+            `}
+          />
+        </button>
 
+        {/* shadcn/ui Popover Menu */}
+        <div
+          role="listbox"
+          aria-label={label}
+          className={`
+            hexa-dropdown
             absolute
-            right-3
-            top-1/2
-
-            -translate-y-1/2
-
-            text-[var(--hexa-muted)]
-
-            transition-colors
+            inset-x-0
+            ${openUpward ? 'bottom-full mb-1.5 origin-bottom' : 'top-full mt-1.5 origin-top'}
+            z-50
+            max-h-60
+            overflow-y-auto
+            overscroll-contain
+            !rounded-xl
+            p-1
+            shadow-[0_12px_32px_rgba(0,0,0,0.28)]
+            transform-gpu
+            transition-[opacity,transform,visibility]
             duration-150
+            ease-out
+            ${
+              open
+                ? 'visible translate-y-0 scale-100 opacity-100'
+                : 'pointer-events-none invisible -translate-y-1 scale-[0.97] opacity-0'
+            }
+          `}
+        >
+          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--hexa-muted)]">
+            {label}
+          </div>
 
-            group-focus-within:text-purple-500
-          "
-        />
+          <div className="flex flex-col gap-0.5">
+            {options.map((opt, index) => {
+              const isSelected = String(opt.value) === String(selectedOption.value)
+              const isHighlighted = index === highlightedIndex
+
+              return (
+                <button
+                  key={`${opt.value}-${index}`}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseEnter={() => setHighlightedIndex(index)}
+                  onClick={() => onChange(opt.value)}
+                  className={`
+                    flex
+                    w-full
+                    items-center
+                    justify-between
+                    gap-2
+                    rounded-lg
+                    px-2.5
+                    py-1.5
+                    text-left
+                    text-[13px]
+                    transition-colors
+                    duration-100
+                    cursor-pointer
+                    ${
+                      isSelected
+                        ? 'bg-purple-500/[0.14] font-semibold text-purple-600 dark:text-purple-300'
+                        : isHighlighted
+                        ? 'bg-purple-500/[0.08] font-medium text-[var(--hexa-text)]'
+                        : 'font-normal text-[var(--hexa-text)] hover:bg-purple-500/[0.08]'
+                    }
+                  `}
+                >
+                  <span className="truncate">{opt.label}</span>
+
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {typeof opt.count === 'number' && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-none ${
+                          isSelected
+                            ? 'bg-purple-500/20 text-purple-600 dark:text-purple-200'
+                            : 'bg-[var(--hexa-surface)] text-[var(--hexa-muted)]'
+                        }`}
+                      >
+                        {opt.count}
+                      </span>
+                    )}
+
+                    {isSelected && (
+                      <UIIcon
+                        icon={Tick02Icon}
+                        size={14}
+                        strokeWidth={2.2}
+                        className="shrink-0 text-purple-600 dark:text-purple-400"
+                      />
+                    )}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
       </div>
-    </label>
+    </div>
   )
 }
 
