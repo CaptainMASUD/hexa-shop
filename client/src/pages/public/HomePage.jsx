@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion, useReducedMotion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
  ArrowDown01Icon,
@@ -27,7 +27,6 @@ import {
 
 import ProductCard from '../../components/ProductCard'
 import EmptyState from '../../components/EmptyState'
-import fallbackHero from '../../images/mlbb.jpg'
 import usePageMeta from '../../hooks/usePageMeta'
 import { useAuth } from '../../contexts/AuthContext'
 import { useCurrency } from '../../contexts/CurrencyContext'
@@ -59,7 +58,6 @@ export default function HomePage() {
  const [recommended, setRecommended] = useState([])
  const [recent, setRecent] = useState([])
  const [settings, setSettings] = useState(null)
- const [activeBanner, setActiveBanner] = useState(0)
  const [loading, setLoading] = useState(true)
 
  usePageMeta(
@@ -71,7 +69,8 @@ export default function HomePage() {
   let mounted = true
   getHomeData()
    .then((homeData) => {
-    if (!mounted || !homeData) return
+    if (!mounted) return
+    if (!homeData) throw new Error('Homepage data unavailable')
     setCategories(homeData.categories || [])
     setFeatured(homeData.featured || [])
     setPopular(homeData.popular || [])
@@ -80,7 +79,7 @@ export default function HomePage() {
     setPromotions(homeData.promotions || [])
     setSettings(homeData.settings || null)
    })
-   .catch(() => Promise.all([
+   .catch(() => Promise.allSettled([
     getCategories(),
     getProducts({ featured: 'true', limit: 8 }),
     getProducts({ popular: 'true', limit: 8, sort: 'popular' }),
@@ -93,13 +92,14 @@ export default function HomePage() {
     bundleResponse, promotionResponse, publicSettings,
    ]) => {
     if (!mounted) return
-    setCategories(categoryResponse || [])
-    setFeatured(featuredResponse?.data || [])
-    setPopular(popularResponse?.data || [])
-    setBanners(bannerResponse || [])
-    setBundles(bundleResponse || [])
-    setPromotions(promotionResponse || [])
-    setSettings(publicSettings || null)
+    const value = (result) => result.status === 'fulfilled' ? result.value : undefined
+    setCategories(value(categoryResponse) || [])
+    setFeatured(value(featuredResponse)?.data || [])
+    setPopular(value(popularResponse)?.data || [])
+    setBanners(value(bannerResponse) || [])
+    setBundles(value(bundleResponse) || [])
+    setPromotions(value(promotionResponse) || [])
+    setSettings(value(publicSettings) || null)
    }))
    .catch(() => {})
    .finally(() => { if (mounted) setLoading(false) })
@@ -124,19 +124,14 @@ export default function HomePage() {
  }, [user])
 
  const heroBanners = useMemo(() => {
-  const heroOnly = banners.filter((item) => item.placement === 'hero')
-  return heroOnly.length ? heroOnly : banners.slice(0, 4)
+  return banners.filter((item) => item?.placement === 'hero' && typeof item.image?.url === 'string' && item.image.url.trim())
  }, [banners])
  const adBanners = useMemo(() => banners.filter((item) => item.placement !== 'hero'), [banners])
  const productBanners = useMemo(() => featured.filter((item) => item.bannerImage?.url).slice(0, 3), [featured])
 
- useEffect(() => {
-  if (activeBanner >= heroBanners.length && activeBanner !== 0) setActiveBanner(0)
- }, [activeBanner, heroBanners.length])
-
  return (
   <div className="min-h-screen overflow-hidden bg-[var(--hexa-bg)] text-[var(--hexa-text)] transition-colors duration-200">
-   <HeroSection heroBanners={heroBanners} activeBanner={activeBanner} setActiveBanner={setActiveBanner} reduceMotion={reduceMotion} />
+   <HeroSection heroBanners={heroBanners} loading={loading} reduceMotion={reduceMotion} />
    {settings?.homepage?.showCategories !== false && categories.length > 0 && <CategorySection categories={categories} reduceMotion={reduceMotion} />}
    {adBanners.length > 0 && <CampaignSection banners={adBanners.slice(0, 2)} reduceMotion={reduceMotion} />}
    {settings?.homepage?.showFeatured !== false && <ProductSection loading={loading} products={featured} kicker="Featured picks" title="Featured products" link="/products?featured=true" reduceMotion={reduceMotion} />}
@@ -152,13 +147,17 @@ export default function HomePage() {
  )
 }
 
-// Preload the requested artwork before committing a slide. Failed artwork uses
-// the existing local fallback; a timeout prevents a stalled request blocking navigation.
+// Only real campaign images are eligible. No bundled/default artwork is used.
 const heroImageCache = new Map()
+const HERO_IMAGE_TIMEOUT = 10000
+
 function getHeroImage(banner) {
- return banner?.image?.url ? optimizeImageUrl(banner.image.url, 1800) : fallbackHero
+ const url = banner?.image?.url?.trim()
+ return url ? optimizeImageUrl(url, 1800) || null : null
 }
+
 function preloadHeroImage(src) {
+ if (!src) return Promise.resolve(false)
  if (heroImageCache.has(src)) return heroImageCache.get(src)
  const promise = new Promise((resolve) => {
   const img = new Image()
@@ -171,9 +170,10 @@ function preloadHeroImage(src) {
    img.onerror = null
    resolve(ok)
   }
-  const timeout = setTimeout(() => finish(false), 8000)
+  const timeout = setTimeout(() => finish(false), HERO_IMAGE_TIMEOUT)
   img.onload = () => {
-   if (img.decode) img.decode().then(() => finish(true), () => finish(true))
+   if (!img.naturalWidth) return finish(false)
+   if (img.decode) img.decode().then(() => finish(true), () => finish(false))
    else finish(true)
   }
   img.onerror = () => finish(false)
@@ -187,7 +187,41 @@ function preloadHeroImage(src) {
  return promise
 }
 
-function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion }) {
+// Matches the final banner footprint. The shimmer is deliberately restrained.
+function HeroSkeleton({ reduceMotion }) {
+ return (
+  <motion.div
+   key="hero-skeleton"
+   aria-hidden="true"
+   initial={false}
+   animate={{ opacity: 1 }}
+   exit={{ opacity: 0 }}
+   transition={{ duration: reduceMotion ? 0 : 0.42, ease: EASE }}
+   className="pointer-events-none absolute inset-0 z-[5] overflow-hidden bg-[var(--hexa-card)]"
+  >
+   <div className="absolute inset-0 rounded-[inherit] border border-[var(--hexa-border)] bg-[radial-gradient(ellipse_at_78%_25%,rgba(139,92,246,.075),transparent_65%)]" />
+   {!reduceMotion && (
+    <motion.div
+     className="absolute inset-y-0 left-0 w-[42%] bg-[linear-gradient(105deg,transparent,rgba(148,112,235,.075)_40%,rgba(148,112,235,.13)_50%,rgba(148,112,235,.075)_60%,transparent)]"
+     initial={{ x: '-110%' }}
+     animate={{ x: ['-110%', '350%'] }}
+     transition={{ duration: 1.85, repeat: Infinity, repeatDelay: 0.2, ease: 'easeInOut' }}
+    />
+   )}
+   <div className="absolute inset-0 flex flex-col justify-end gap-2.5 p-4 sm:justify-center sm:gap-4 sm:px-12 lg:px-14">
+    <div className="h-2 w-16 rounded-full bg-purple-500/[0.11] sm:h-3 sm:w-24" />
+    <div className="h-5 w-[48%] max-w-[320px] rounded-md bg-purple-500/[0.10] sm:h-9" />
+    <div className="h-2.5 w-[33%] max-w-[240px] rounded-full bg-purple-500/[0.07] sm:h-3" />
+    <div className="mt-1 flex gap-2 sm:mt-3">
+     <div className="h-8 w-20 rounded-lg bg-purple-500/[0.13] sm:h-11 sm:w-28" />
+     <div className="h-8 w-20 rounded-lg border border-purple-500/[0.10] bg-purple-500/[0.04] sm:h-11 sm:w-28" />
+    </div>
+   </div>
+  </motion.div>
+ )
+}
+
+function HeroSection({ heroBanners, loading, reduceMotion }) {
  const heroRef = useRef(null)
  const progressRef = useRef(null)
  const elapsedRef = useRef(0)
@@ -199,21 +233,46 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden)
  const [userPaused, setUserPaused] = useState(false)
  const [canHover, setCanHover] = useState(() => typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches)
- const count = heroBanners.length
- const requested = count ? Math.min(activeBanner, count - 1) : 0
- const requestedBanner = heroBanners[requested]
- const requestedImage = getHeroImage(requestedBanner)
- const requestKey = `${requested}:${requestedBanner?._id || requestedImage}`
- const [frame, setFrame] = useState(() => ({
-  current: { key: 'fallback', index: 0, banner: undefined, src: fallbackHero, revision: 0 },
-  previous: null,
- }))
- const current = frame.current
- const banner = current.banner
- const isPending = current.key !== requestKey || current.requestSrc !== requestedImage
- const showContent = !canHover || hovered || focused
+ const [selectedKey, setSelectedKey] = useState(null)
+ const [failedImages, setFailedImages] = useState(() => new Set())
+ const [frame, setFrame] = useState({ current: null, previous: null, revision: 0 })
+
+ const slides = useMemo(() => heroBanners.flatMap((banner, index) => {
+  const src = getHeroImage(banner)
+  if (!src || failedImages.has(src)) return []
+  return [{ key: `${banner._id || index}:${src}`, banner, src }]
+ }), [heroBanners, failedImages])
+ const count = slides.length
+ const current = frame.current && slides.some((slide) => slide.key === frame.current.key) ? frame.current : null
+ const currentIndex = current ? slides.findIndex((slide) => slide.key === current.key) : -1
+ const selectedIndex = slides.findIndex((slide) => slide.key === selectedKey)
+ const requested = selectedIndex >= 0 ? selectedIndex : Math.max(0, currentIndex)
+ const requestedSlide = slides[requested]
+ const requestKey = requestedSlide?.key
+ const requestedImage = requestedSlide?.src
+ const requestedBanner = requestedSlide?.banner
+ const banner = current?.banner
+ const isPending = Boolean(requestedSlide && current?.key !== requestKey)
+ const showContent = Boolean(current && (!canHover || hovered || focused))
  const hasSlides = count > 1
- const isPlaying = hasSlides && !reduceMotion && !userPaused && !hovered && !focused && !dragging && inView && pageVisible && !isPending
+ const shouldRender = loading || count > 0
+ const isPlaying = Boolean(current && hasSlides && !reduceMotion && !userPaused && !hovered && !focused && !dragging && inView && pageVisible && !isPending)
+
+ const resetProgress = useCallback(() => {
+  elapsedRef.current = 0
+  if (progressRef.current) progressRef.current.style.transform = 'scaleX(0)'
+ }, [])
+
+ const markImageFailed = useCallback((src) => {
+  heroImageCache.delete(src)
+  setFailedImages((old) => old.has(src) ? old : new Set([...old, src]))
+  setFrame((old) => {
+   const previous = old.previous?.src === src ? null : old.previous
+   if (old.current?.src === src) return { ...old, current: previous, previous: null }
+   return previous === old.previous ? old : { ...old, previous }
+  })
+  resetProgress()
+ }, [resetProgress])
 
  useEffect(() => {
   const query = window.matchMedia('(hover: hover) and (pointer: fine)')
@@ -249,51 +308,44 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
   }, { threshold: [0, 0.35] })
   observer.observe(node)
   return () => observer.disconnect()
- }, [])
+ }, [shouldRender])
 
- // Leave the old image and its associated content in place until the new image
- // has loaded. Keep the old image opaque below the incoming crossfade layer.
+ // Keep the current genuine banner visible until the incoming artwork is decoded.
  useEffect(() => {
+  if (!requestKey || !requestedImage) return undefined
   let cancelled = false
-  async function prepare() {
-   const ok = await preloadHeroImage(requestedImage)
+  preloadHeroImage(requestedImage).then((ok) => {
    if (cancelled) return
-   const src = ok ? requestedImage : fallbackHero
-   if (!ok && requestedImage !== fallbackHero) await preloadHeroImage(fallbackHero)
-   if (cancelled) return
+   if (!ok) {
+    markImageFailed(requestedImage)
+    return
+   }
    setFrame((old) => {
-    if (old.current.key === requestKey && old.current.requestSrc === requestedImage) {
-     if (old.current.banner === requestedBanner) return old
-     return { ...old, current: { ...old.current, banner: requestedBanner } }
+    if (old.current?.key === requestKey) {
+     return old.current.banner === requestedBanner ? old : { ...old, current: { ...old.current, banner: requestedBanner } }
     }
+    const revision = old.revision + 1
     return {
+     revision,
      previous: old.current,
-     current: { key: requestKey, index: requested, banner: requestedBanner, src, requestSrc: requestedImage, revision: old.current.revision + 1 },
+     current: { key: requestKey, banner: requestedBanner, src: requestedImage, revision },
     }
    })
-  }
-  prepare()
+  })
   return () => { cancelled = true }
- }, [requestedImage, requestKey, requested, requestedBanner])
+ }, [requestKey, requestedImage, requestedBanner, markImageFailed])
 
- // Warm the next slide, with no extra dependencies or high-priority downloads.
+ // Preload only the next eligible slide; failures are handled on selection.
  useEffect(() => {
-  if (!hasSlides || isPending || !inView || !pageVisible) return
-  preloadHeroImage(getHeroImage(heroBanners[(current.index + 1) % count]))
- }, [heroBanners, current.index, count, hasSlides, isPending, inView, pageVisible])
+  if (!current || !hasSlides || isPending || !inView || !pageVisible) return
+  preloadHeroImage(slides[(currentIndex + 1) % count]?.src)
+ }, [slides, current, currentIndex, count, hasSlides, isPending, inView, pageVisible])
 
- function resetProgress() {
-  elapsedRef.current = 0
-  if (progressRef.current) progressRef.current.style.transform = 'scaleX(0)'
- }
-
- // The same elapsed time drives both autoplay and the visual progress bar.
- // Pausing preserves elapsed time instead of restarting the countdown.
  useEffect(() => {
-  elapsedRef.current = 0
-  if (progressRef.current) progressRef.current.style.transform = 'scaleX(0)'
- }, [current.revision])
+  resetProgress()
+ }, [current?.revision, resetProgress])
 
+ // One clock drives both the progress indicator and autoplay, with pause/resume.
  useEffect(() => {
   if (!isPlaying) return undefined
   let raf = 0
@@ -305,26 +357,24 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
    last = now
    if (progressRef.current) progressRef.current.style.transform = `scaleX(${elapsedRef.current / HERO_INTERVAL})`
    if (elapsedRef.current >= HERO_INTERVAL) {
-    setActiveBanner((current.index + 1) % count)
+    setSelectedKey(slides[(currentIndex + 1) % count].key)
     return
    }
    raf = requestAnimationFrame(tick)
   }
   raf = requestAnimationFrame(tick)
   return () => { stopped = true; cancelAnimationFrame(raf) }
- }, [isPlaying, current.revision, current.index, count, setActiveBanner])
+ }, [isPlaying, current?.revision, currentIndex, count, slides])
 
  function selectSlide(index) {
   if (!hasSlides) return
   const target = (index + count) % count
   if (target === requested) {
-   if (target !== current.index || isPending) return
-   // The active indicator doubles as a pause/resume control, with no extra icon.
-   if (!reduceMotion) setUserPaused((value) => !value)
+   if (target === currentIndex && !isPending && !reduceMotion) setUserPaused((value) => !value)
    return
   }
   resetProgress()
-  setActiveBanner(target)
+  setSelectedKey(slides[target].key)
  }
 
  function changeSlide(direction) {
@@ -352,8 +402,12 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
  }
 
  const title = banner?.title || 'Your digital world, in one place.'
- const subtitle = banner ? banner.subtitle : 'Subscriptions, games and digital essentials.'
- const layers = frame.previous ? [frame.previous, current] : [current]
+ const subtitle = banner?.subtitle
+ const layers = current ? [frame.previous, current].filter((layer) => layer && !failedImages.has(layer.src)) : []
+
+ // A missing or completely broken hero is not a reason to show unrelated artwork.
+ // Once loading is finished, omit the entire section instead of spinning forever.
+ if (!shouldRender) return null
 
  return (
   <section className="mx-auto w-full max-w-[1920px] px-3 pt-3 sm:px-5 sm:pt-6 lg:px-8 2xl:px-10" aria-label="Featured campaigns">
@@ -362,6 +416,7 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
     role="region"
     aria-roledescription="carousel"
     aria-label="HEXA featured banners"
+    aria-busy={!current || isPending}
     onPointerEnter={(event) => { if (event.pointerType !== 'touch') setHovered(true) }}
     onPointerLeave={() => setHovered(false)}
     onPointerDown={startGesture}
@@ -377,20 +432,27 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
       changeSlide(event.key === 'ArrowLeft' ? -1 : 1)
      }
     }}
-    className={`relative isolate aspect-[16/9] min-h-[180px] touch-pan-y select-none overflow-hidden bg-[#0c0b10] [--hero-radius:16px] sm:aspect-auto sm:min-h-0 sm:[--hero-radius:26px] ${hasSlides ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
+    className={`relative isolate aspect-[16/9] min-h-[180px] touch-pan-y select-none overflow-hidden bg-[var(--hexa-card)] [--hero-radius:16px] sm:aspect-auto sm:min-h-[340px] lg:min-h-[380px] xl:min-h-[410px] sm:[--hero-radius:26px] ${hasSlides ? (dragging ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
     style={{ borderRadius: 'var(--hero-radius)', clipPath: 'inset(0 round var(--hero-radius))', WebkitClipPath: 'inset(0 round var(--hero-radius))' }}
    >
+    <AnimatePresence initial={false}>
+     {!current && <HeroSkeleton key="hero-skeleton" reduceMotion={reduceMotion} />}
+    </AnimatePresence>
+    {!current && <span role="status" className="sr-only">Loading featured banners</span>}
     {layers.map((layer) => {
      const active = layer.revision === current.revision
      return (
       <motion.div
        key={layer.revision}
        aria-hidden="true"
-       initial={layer.revision === 0 || reduceMotion ? false : { opacity: 0 }}
+       initial={reduceMotion ? false : { opacity: 0 }}
        animate={{ opacity: 1 }}
        transition={{ duration: reduceMotion ? 0 : 0.46, ease: EASE }}
        className="pointer-events-none absolute inset-0"
        style={{ zIndex: active ? 1 : 0 }}
+       onAnimationComplete={() => {
+        if (active) setFrame((old) => old.current?.revision === layer.revision && old.previous ? { ...old, previous: null } : old)
+       }}
       >
        <motion.img
         src={layer.src}
@@ -398,11 +460,11 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
         draggable={false}
         loading="eager"
         decoding="async"
-        fetchPriority={layer.revision === 0 ? 'high' : 'auto'}
+        fetchPriority={active ? 'high' : 'auto'}
         initial={false}
         animate={{ scale: !reduceMotion && canHover && hovered ? 1.025 : 1 }}
         transition={{ duration: reduceMotion ? 0 : 0.45, ease: EASE }}
-        onError={(event) => { if (event.currentTarget.getAttribute('src') !== fallbackHero) event.currentTarget.src = fallbackHero }}
+        onError={() => markImageFailed(layer.src)}
         className="absolute inset-0 block h-full w-full origin-center object-cover object-center"
        />
       </motion.div>
@@ -410,6 +472,7 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
     })}
 
     {/* No permanent shade: the artwork remains unobstructed at rest. */}
+    {current && <>
     <motion.div
      aria-hidden="true"
      initial={false}
@@ -418,12 +481,12 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
      className="pointer-events-none absolute inset-0 z-[2] bg-[linear-gradient(0deg,rgba(8,7,12,.72)_0%,rgba(8,7,12,.25)_42%,transparent_78%)] sm:bg-[linear-gradient(90deg,rgba(8,7,12,.65)_0%,rgba(8,7,12,.44)_23%,rgba(8,7,12,.14)_48%,transparent_72%)]"
     />
 
-    <div className={`pointer-events-none absolute inset-0 z-10 flex items-end px-3.5 pt-3 sm:relative sm:min-h-[340px] sm:items-center sm:px-9 sm:pb-16 sm:pt-12 lg:min-h-[380px] lg:px-12 xl:min-h-[410px] xl:px-14 ${hasSlides ? 'pb-11' : 'pb-4'}`}>
+    <div className={`pointer-events-none absolute inset-0 z-10 flex items-end px-3.5 pt-3 sm:items-center sm:px-9 sm:pb-16 sm:pt-12 lg:px-12 xl:px-14 ${hasSlides ? 'pb-11' : 'pb-4'}`}>
      <motion.div
       key={`content-${current.revision}`}
       role="group"
       aria-roledescription="slide"
-      aria-label={`${current.index + 1} of ${Math.max(count, 1)}`}
+      aria-label={`${currentIndex + 1} of ${count}`}
       initial={false}
       className="w-full max-w-[510px] sm:max-w-[49%]"
      >
@@ -447,14 +510,37 @@ function HeroSection({ heroBanners, activeBanner, setActiveBanner, reduceMotion 
      </motion.div>
     </div>
 
-    {hasSlides && (
+    </>}
+
+    <AnimatePresence>
+     {current && isPending && (
+      <motion.div
+       key="pending-banner"
+       aria-hidden="true"
+       initial={{ opacity: 0 }}
+       animate={{ opacity: 1 }}
+       exit={{ opacity: 0 }}
+       transition={{ duration: reduceMotion ? 0 : 0.18 }}
+       className="pointer-events-none absolute inset-x-0 bottom-0 z-[21] h-0.5 overflow-hidden bg-purple-500/15"
+      >
+       <motion.div
+        className="h-full w-1/3 rounded-full bg-violet-400/80"
+        initial={false}
+        animate={reduceMotion ? { x: '100%' } : { x: ['-100%', '310%'] }}
+        transition={reduceMotion ? { duration: 0 } : { duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
+       />
+      </motion.div>
+     )}
+    </AnimatePresence>
+
+    {current && hasSlides && (
      <div className="pointer-events-none absolute inset-x-0 bottom-1.5 z-20 flex justify-center px-4 sm:bottom-5">
       <div role="group" aria-label="Banner navigation" className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-0.5 rounded-full bg-black/35 px-2 py-0.5 backdrop-blur-md sm:gap-1 sm:px-2.5 sm:py-1">
-       {heroBanners.map((item, index) => {
-        const active = index === current.index
+       {slides.map(({ banner: item, key }, index) => {
+        const active = index === currentIndex
         const label = active && !reduceMotion ? `${userPaused ? 'Resume' : 'Pause'} automatic banner rotation` : `Show banner ${index + 1}${item.title ? `: ${item.title}` : ''}`
         return (
-         <button key={item._id || index} type="button" onClick={() => selectSlide(index)} aria-label={label} title={label} aria-current={active ? 'true' : undefined} className="group flex h-6 min-w-6 cursor-pointer sm:h-8 sm:min-w-7 items-center justify-center rounded-full px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+         <button key={key} type="button" onClick={() => selectSlide(index)} aria-label={label} title={label} aria-current={active ? 'true' : undefined} className="group flex h-6 min-w-6 cursor-pointer sm:h-8 sm:min-w-7 items-center justify-center rounded-full px-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
           <span className={`relative block h-1 overflow-hidden sm:h-[5px] rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none ${active ? 'w-6 bg-white/40 sm:w-9' : 'w-1.5 bg-white/45 group-hover:bg-white/80 sm:w-[7px]'}`}>
            {active && (reduceMotion ? <span className="absolute inset-0 rounded-full bg-white" /> : <span ref={progressRef} className="absolute inset-0 origin-left rounded-full bg-white" style={{ transform: `scaleX(${elapsedRef.current / HERO_INTERVAL})` }} />)}
           </span>
