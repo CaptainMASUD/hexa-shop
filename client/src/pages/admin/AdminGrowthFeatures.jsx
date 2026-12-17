@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   CloudDownloadIcon,
@@ -32,60 +33,163 @@ import RichMessage from '../../components/RichMessage'
 import Modal from '../../components/Modal'
 import AdminCursorPagination from '../../components/AdminCursorPagination'
 
-const tabs = [
-  ['Coupons', 'coupons', Discount01Icon],
-  ['Bundles', 'bundles', GiftIcon],
-  ['Promotions', 'promotions', StarIcon],
-  ['Affiliate Payouts', 'affiliate_payouts', GiftIcon],
-  ['Fraud Blacklist', 'fraud_blacklist', Shield01Icon],
-  ['Restock Alerts', 'restock_alerts', BellIcon],
-  ['Support', 'support', Ticket01Icon],
-  ['Refunds', 'refunds', RefreshIcon],
-  ['Reviews', 'reviews', Comment01Icon],
-  ['Notifications', 'notifications', BellIcon],
-  ['Abandoned carts', 'abandoned', PackageIcon],
-  ['Roles', 'roles', UserShield01Icon],
-  ['Settings', 'settings', FloppyDiskIcon],
-  ['Backup', 'backup', CloudDownloadIcon],
+// Group features by the work an administrator needs to accomplish.
+const featureGroups = [
+  { label: 'Marketing & sales', items: [
+    ['Coupons', 'coupons', Discount01Icon, 'Discount codes and redemption rules'],
+    ['Bundles', 'bundles', GiftIcon, 'Product combinations and pricing'],
+    ['Promotions', 'promotions', StarIcon, 'Storefront offers and campaigns'],
+    ['Affiliate payouts', 'affiliate_payouts', ShoppingBag01Icon, 'Review withdrawal requests'],
+  ] },
+  { label: 'Customer experience', items: [
+    ['Support', 'support', Ticket01Icon, 'Tickets, conversations and AI assistance'],
+    ['Refunds', 'refunds', RefreshIcon, 'Review and process refund requests'],
+    ['Reviews', 'reviews', Comment01Icon, 'Moderate customer feedback'],
+  ] },
+  { label: 'Engagement & retention', items: [
+    ['Restock alerts', 'restock_alerts', BellIcon, 'Notify customers when stock returns'],
+    ['Notifications', 'notifications', BellIcon, 'Publish in-app announcements'],
+    ['Abandoned carts', 'abandoned', PackageIcon, 'Recover incomplete purchases'],
+  ] },
+  { label: 'Administration', items: [
+    ['Fraud blacklist', 'fraud_blacklist', Shield01Icon, 'Manage security restrictions'],
+    ['Roles', 'roles', UserShield01Icon, 'Staff permissions and access'],
+    ['Settings', 'settings', FloppyDiskIcon, 'Storefront and system preferences'],
+    ['Backup', 'backup', CloudDownloadIcon, 'Export and restore configuration'],
+  ] },
 ]
+const featureComponents = { coupons: Coupons, bundles: Bundles, promotions: Promotions, affiliate_payouts: AffiliatePayouts,
+  fraud_blacklist: FraudBlacklist, restock_alerts: RestockAlerts, support: Support, refunds: Refunds,
+  reviews: Reviews, notifications: Notifications, abandoned: Abandoned, roles: Roles, settings: Settings, backup: Backup }
+
+const ConfirmationContext = createContext(null)
+
+// A styled HTML dialog is in the top layer, including above existing editor modals.
+// Native alert/confirm/prompt are intentionally not used.
+function ConfirmationProvider({ children }) {
+  const [request, setRequest] = useState(null)
+  const resolver = useRef(null)
+  const dialogRef = useRef(null)
+  const cancelRef = useRef(null)
+  const previousFocus = useRef(null)
+  const ask = (message, options = {}) => new Promise((resolve) => {
+    if (resolver.current) { resolve(false); return }
+    previousFocus.current = document.activeElement
+    resolver.current = resolve
+    setRequest({ message, title: 'Confirm action', label: 'Confirm', danger: false, ...options })
+  })
+  const finish = (accepted) => {
+    const resolve = resolver.current
+    resolver.current = null
+    if (dialogRef.current?.open) dialogRef.current.close()
+    setRequest(null)
+    if (previousFocus.current?.isConnected) previousFocus.current.focus()
+    resolve?.(accepted)
+  }
+  useEffect(() => {
+    if (request && dialogRef.current && !dialogRef.current.open) {
+      dialogRef.current.showModal()
+      cancelRef.current?.focus()
+    }
+  }, [request])
+  useEffect(() => () => { resolver.current?.(false); resolver.current = null }, [])
+  return (
+    <ConfirmationContext.Provider value={ask}>
+      {children}
+      <dialog ref={dialogRef} aria-labelledby="growth-confirm-title" aria-describedby="growth-confirm-description"
+        onCancel={(event) => { event.preventDefault(); event.stopPropagation(); finish(false) }}
+        onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
+        className="fixed inset-0 m-auto w-[calc(100%_-_2rem)] max-w-md rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-0 text-[var(--hexa-text)] shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm">
+        {request && <div className="space-y-5 p-6">
+          <div className={`flex h-12 w-12 items-center justify-center rounded-2xl ${request.danger ? 'bg-rose-500/10 text-rose-400' : 'bg-purple-500/10 text-purple-400'}`}>
+            <HugeiconsIcon icon={request.danger ? Alert02Icon : CheckmarkCircle01Icon} size={25} />
+          </div>
+          <div className="space-y-2"><h2 id="growth-confirm-title" className="text-lg font-semibold tracking-tight">{request.title}</h2>
+            <p id="growth-confirm-description" className="break-words text-sm leading-relaxed text-[var(--hexa-muted)]">{request.message}</p></div>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--hexa-border)] pt-4">
+            <button ref={cancelRef} type="button" onClick={() => finish(false)} className="hexa-btn-secondary min-h-[44px]">Cancel</button>
+            <button type="button" onClick={() => finish(true)} className={request.danger ? 'min-h-[44px] rounded-xl bg-rose-600 px-5 py-2 text-sm font-semibold text-white hover:bg-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400' : 'hexa-btn min-h-[44px]'}>{request.label}</button>
+          </div>
+        </div>}
+      </dialog>
+    </ConfirmationContext.Provider>
+  )
+}
+
+// One in-flight mutation per feature, including time spent reviewing confirmation.
+function useFeatureActions() {
+  const ask = useContext(ConfirmationContext)
+  const lock = useRef(false)
+  const [actionBusy, setActionBusy] = useState(false)
+  const guard = (handler) => async (...args) => {
+    args[0]?.preventDefault?.()
+    if (lock.current) return
+    lock.current = true
+    setActionBusy(true)
+    try { return await handler(...args) }
+    finally { lock.current = false; setActionBusy(false) }
+  }
+  return { ask, guard, actionBusy }
+}
 
 export default function AdminGrowthFeatures() {
-  const [tab, setTab] = useState('coupons')
-  return (
-    <>
-      <AdminPageHeader
-        title="Growth & experience"
-        description="Manage coupons, bundles, affiliate payouts, fraud protection blacklist, retention, support, permissions and storefront settings."
-      />
-      <div className="mb-6 flex gap-2 overflow-x-auto pb-2">
-        {tabs.map(([label, key, Icon]) => (
-          <button
-            key={key}
-            onClick={() => setTab(key)}
-            className={`flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-              tab === key ? 'bg-[var(--hexa-accent-soft)] text-[var(--hexa-text)] ring-1 ring-inset ring-[var(--hexa-border)]' : 'hexa-btn-secondary !py-2.5'
-            }`}
-          >
-            <HugeiconsIcon icon={Icon} size={15} />{label}
-          </button>
-        ))}
-      </div>
+  return <ConfirmationProvider><GrowthWorkspace /></ConfirmationProvider>
+}
 
-      {tab === 'coupons' && <Coupons />}
-      {tab === 'bundles' && <Bundles />}
-      {tab === 'promotions' && <Promotions />}
-      {tab === 'affiliate_payouts' && <AffiliatePayouts />}
-      {tab === 'fraud_blacklist' && <FraudBlacklist />}
-      {tab === 'restock_alerts' && <RestockAlerts />}
-      {tab === 'support' && <Support />}
-      {tab === 'refunds' && <Refunds />}
-      {tab === 'reviews' && <Reviews />}
-      {tab === 'notifications' && <Notifications />}
-      {tab === 'abandoned' && <Abandoned />}
-      {tab === 'roles' && <Roles />}
-      {tab === 'settings' && <Settings />}
-      {tab === 'backup' && <Backup />}
-    </>
+function GrowthWorkspace() {
+  const [tab, setTab] = useState('coupons')
+  const [featureQuery, setFeatureQuery] = useState('')
+  const [mobileNavigation, setMobileNavigation] = useState(false)
+  const reduceMotion = useReducedMotion()
+  const activeGroup = featureGroups.find((group) => group.items.some((item) => item[1] === tab))
+  const [label, , Icon, description] = activeGroup.items.find((item) => item[1] === tab)
+  const ActiveFeature = featureComponents[tab]
+  const query = featureQuery.trim().toLowerCase()
+  const visibleGroups = featureGroups.map((group) => ({ ...group, items: group.items.filter(([name, , , detail]) => `${group.label} ${name} ${detail}`.toLowerCase().includes(query)) })).filter((group) => group.items.length)
+  const choose = (key) => { setTab(key); setMobileNavigation(false); setFeatureQuery('') }
+  return (
+    <div className="growth-workspace min-w-0 space-y-5 text-[var(--hexa-text)]">
+      <style>{`
+        :is(.growth-workspace,.growth-form) :is(button, input, select, textarea, a):focus-visible { outline: 2px solid #a78bfa; outline-offset: 3px; }
+        :is(.growth-workspace,.growth-form) .hexa-input { min-height: 44px; font-size: 0.875rem; }
+        :is(.growth-workspace,.growth-form) textarea.hexa-input { min-height: 88px; resize: vertical; }
+        :is(.growth-workspace,.growth-form) .hexa-label { display: block; font-size: 0.8125rem; font-weight: 600; margin-bottom: 0.4rem; }
+        .growth-workspace :is(.hexa-btn,.hexa-btn-secondary) { min-height: 40px; }
+        .growth-workspace input[type=checkbox] { accent-color: #8b5cf6; width: 16px; height: 16px; flex-shrink: 0; }
+        .growth-workspace button:disabled { cursor: not-allowed; opacity: 0.55; }
+        .growth-workspace .growth-content { overflow-wrap: anywhere; }
+        @media (prefers-reduced-motion: reduce) { .growth-workspace *, .growth-workspace *::before, .growth-workspace *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+      `}</style>
+      <AdminPageHeader title="Growth & experience" description="Manage campaigns, customer experience and store operations in one workspace." />
+      <div className="grid min-w-0 gap-5 xl:grid-cols-[248px_minmax(0,1fr)]">
+        <aside className="min-w-0 self-start rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-3">
+          <button type="button" aria-expanded={mobileNavigation} aria-controls="growth-navigation" onClick={() => setMobileNavigation((v) => !v)} className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-2 text-left xl:hidden">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-500/10 text-purple-400"><HugeiconsIcon icon={Icon} size={19}/></span>
+            <span className="min-w-0 flex-1"><span className="block text-xs text-[var(--hexa-muted)]">Current section</span><span className="block text-sm font-semibold">{label}</span></span>
+            <span className="text-xs font-medium text-purple-400">{mobileNavigation ? 'Hide' : 'Browse'}</span>
+          </button>
+          <div id="growth-navigation" className={`${mobileNavigation ? 'block' : 'hidden'} xl:block`}>
+            <div className="px-2 pb-3 pt-2"><p className="text-sm font-semibold">Workspace</p><p className="mt-1 text-xs text-[var(--hexa-muted)]">14 management tools</p></div>
+            <div className="relative mb-4"><HugeiconsIcon icon={Search01Icon} size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--hexa-muted)]"/><input aria-label="Find a feature" className="hexa-input !pl-9" value={featureQuery} onChange={(e) => setFeatureQuery(e.target.value)} placeholder="Find a feature"/></div>
+            <nav aria-label="Growth management features" className="space-y-5">
+              {visibleGroups.map((group) => <div key={group.label} className="space-y-1"><p className="px-2 pb-1 text-xs font-semibold tracking-wide text-[var(--hexa-muted)]">{group.label}</p>
+                {group.items.map(([name, key, FeatureIcon, detail]) => <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} title={detail} onClick={() => choose(key)} className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition-colors ${tab === key ? 'bg-purple-500/10 font-semibold text-[var(--hexa-text)] ring-1 ring-inset ring-purple-500/30' : 'text-[var(--hexa-muted)] hover:bg-[var(--hexa-surface)] hover:text-[var(--hexa-text)]'}`}><HugeiconsIcon icon={FeatureIcon} size={17} className={`shrink-0 ${tab === key ? 'text-purple-400' : ''}`}/><span className="flex-1">{name}</span>{tab === key && <span className="h-2 w-2 shrink-0 rounded-full bg-purple-400" aria-hidden="true"/>}</button>)}
+              </div>)}
+              {!visibleGroups.length && <p role="status" className="px-3 py-4 text-sm text-[var(--hexa-muted)]">No matching features.</p>}
+            </nav>
+          </div>
+        </aside>
+        <section aria-label={`${label} management`} className="growth-content min-w-0 space-y-5">
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-5 sm:p-6">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-purple-500/20 bg-purple-500/10 text-purple-400"><HugeiconsIcon icon={Icon} size={24}/></div>
+            <div className="min-w-0 flex-1"><p className="text-xs font-medium text-[var(--hexa-muted)]">{activeGroup.label} <span aria-hidden="true">/</span> {label}</p><h2 aria-live="polite" className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">{label}</h2><p className="mt-1 text-sm leading-relaxed text-[var(--hexa-muted)]">{description}</p></div>
+          </div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={tab} initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -3 }} transition={{ duration: reduceMotion ? 0 : 0.16 }} className="min-w-0"><ActiveFeature /></motion.div>
+          </AnimatePresence>
+        </section>
+      </div>
+    </div>
   )
 }
 
@@ -107,7 +211,11 @@ const emptyCoupon = {
 }
 
 function Coupons() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
+  const [listQuery, setListQuery] = useState('')
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [bundles, setBundles] = useState([])
@@ -116,7 +224,7 @@ function Coupons() {
   const [modalOpen, setModalOpen] = useState(false)
   const { notify } = useToast()
 
-  const load = async () => {
+  const loadData = async () => {
     const [couponRes, productRes, categoryRes, bundleRes] = await Promise.all([
       adminGet('/features/coupons'),
       adminGet('/products', { limit: 200 }),
@@ -127,6 +235,14 @@ function Coupons() {
     setProducts(productRes.data || [])
     setCategories(categoryRes.data || [])
     setBundles(bundleRes.data || [])
+  }
+
+  const load = async () => {
+    setListLoading(true)
+    setListError('')
+    try { await loadData() }
+    catch (error) { setListError(apiErrorMessage(error, 'Unable to load this section')) }
+    finally { setListLoading(false) }
   }
 
   useEffect(() => { load().catch(() => {}) }, [])
@@ -162,8 +278,15 @@ function Coupons() {
     setModalOpen(true)
   }
 
-  const save = async (event) => {
+  const save = guard(async (event) => {
     event.preventDefault()
+    if (form.startsAt && form.endsAt && new Date(form.endsAt) <= new Date(form.startsAt)) {
+      notify('End date must be after the start date', 'error')
+      return
+    }
+    if (!form.code.trim() || !Number.isFinite(Number(form.value)) || Number(form.value) <= 0 || (form.type === 'percent' && Number(form.value) > 100)) {
+      notify('Enter a coupon code and a valid discount value', 'error'); return
+    }
     const payload = {
       ...form,
       code: form.code.trim().toUpperCase(),
@@ -175,6 +298,8 @@ function Coupons() {
       startsAt: toIsoOrNull(form.startsAt),
       endsAt: toIsoOrNull(form.endsAt),
     }
+    if (editingId && !(await ask('Update coupon settings?', { title: 'Update coupon', label: 'Save changes', danger: false }))) return
+
     try {
       if (editingId) await adminPut(`/features/coupons/${editingId}`, payload)
       else await adminPost('/features/coupons', payload)
@@ -185,10 +310,10 @@ function Coupons() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
 
-  const remove = async (coupon) => {
-    if (!window.confirm(`Delete coupon ${coupon.code}? Historical order references will be preserved.`)) return
+  const remove = guard(async (coupon) => {
+    if (!(await ask(`Delete coupon ${coupon.code}? Historical order references will be preserved.`, { title: 'Confirm removal', label: 'Remove', danger: true }))) return
     try {
       await adminDelete(`/features/coupons/${coupon._id}`)
       notify('Coupon deleted')
@@ -197,11 +322,13 @@ function Coupons() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
+
+  const visibleRows = rows.filter((coupon) => [ coupon.code, coupon.name, coupon.headline, coupon.description, coupon.shortDescription ].filter(Boolean).join(' ').toLowerCase().includes(listQuery.trim().toLowerCase()))
 
   return (
     <>
-      <ListCard
+      <ListCard search={{ value: listQuery, set: setListQuery, label: "Search coupons", count: visibleRows.length, total: rows.length }} loading={listLoading} error={listError} onRetry={load}
         title={`Discount Coupons (${rows.length})`}
         action={
           <button
@@ -213,34 +340,34 @@ function Coupons() {
           </button>
         }
       >
-        {rows.length ? rows.map((coupon) => (
+        {visibleRows.length ? visibleRows.map((coupon) => (
           <Row
             key={coupon._id}
             title={
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-2">
                 <span className="font-mono font-bold text-purple-300">{coupon.code}</span>
-                <span className="rounded bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-[10px] font-bold text-purple-300 uppercase">
+                <span className="rounded bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-xs font-bold text-purple-300 uppercase">
                   {coupon.type === 'percent' ? `${coupon.value}% OFF` : `৳${coupon.value} OFF`}
                 </span>
               </span>
             }
             sub={`${coupon.description ? `${coupon.description} · ` : ''}Used: ${coupon.usedCount}/${coupon.usageLimit || '∞'} · Targets: ${targetSummary(coupon.allowedProducts, coupon.allowedCategories, coupon.allowedBundles)}`}
             status={coupon.active ? 'active' : 'inactive'}
-            actions={<CrudActions onEdit={() => edit(coupon)} onDelete={() => remove(coupon)} />}
+            actions={<CrudActions disabled={actionBusy} onEdit={() => edit(coupon)} onDelete={() => remove(coupon)} />}
           />
-        )) : <EmptyAdminRow text="No coupons yet. Click 'Add Coupon' above to create one." />}
+        )) : <EmptyAdminRow text={listQuery.trim() ? "No matching records. Try another search." : "No coupons yet. Click 'Add Coupon' above to create one."} />}
       </ListCard>
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !actionBusy && setModalOpen(false)}
         title={editingId ? `Edit Coupon: ${form.code}` : 'Create Discount Coupon'}
         maxWidth="max-w-2xl"
       >
-        <form onSubmit={save} className="space-y-4 text-xs">
-          <Input label="Coupon Code *" value={form.code} set={(value) => setForm({ ...form, code: value.toUpperCase() })} placeholder="e.g. SUMMER50, WELCOME10" required />
-          <Input label="Description / Internal Label" value={form.description} set={(value) => setForm({ ...form, description: value })} placeholder="e.g. 10% off store-wide promotion" />
-          <div className="grid grid-cols-2 gap-3">
+        <form onSubmit={save} className="growth-form space-y-5 text-sm">
+          <Input label="Coupon Code *" value={form.code} set={(value) => setForm({ ...form, code: value.toUpperCase() })} required />
+          <Input label="Description / Internal Label" value={form.description} set={(value) => setForm({ ...form, description: value })} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Select label="Discount Type" value={form.type} set={(value) => setForm({ ...form, type: value })} options={['percent', 'fixed']} />
             <Input label={form.type === 'percent' ? 'Discount Percentage (%) *' : 'Fixed Discount Amount (৳) *'} type="number" value={form.value} set={(value) => setForm({ ...form, value: Number(value) })} required />
             <Input label="Minimum Order Subtotal (৳)" type="number" value={form.minOrder} set={(value) => setForm({ ...form, minOrder: Number(value) })} />
@@ -250,29 +377,29 @@ function Coupons() {
           </div>
 
           <TargetEditor
-            title="Targeted Items (leave unselected to apply to all products)"
+            title="Eligible products and categories"
             products={products}
             categories={categories}
             bundles={bundles}
             productIds={form.allowedProducts}
             categoryIds={form.allowedCategories}
             bundleIds={form.allowedBundles}
-            setProductIds={(allowedProducts) => setForm({ ...form, allowedProducts })}
-            setCategoryIds={(allowedCategories) => setForm({ ...form, allowedCategories })}
-            setBundleIds={(allowedBundles) => setForm({ ...form, allowedBundles })}
+            setProductIds={(allowedProducts) => setForm((current) => ({ ...current, allowedProducts }))}
+            setCategoryIds={(allowedCategories) => setForm((current) => ({ ...current, allowedCategories }))}
+            setBundleIds={(allowedBundles) => setForm((current) => ({ ...current, allowedBundles }))}
           />
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <DateInput label="Active From (Starts at)" value={form.startsAt} set={(value) => setForm({ ...form, startsAt: value })} />
             <DateInput label="Expires At (Ends at)" value={form.endsAt} set={(value) => setForm({ ...form, endsAt: value })} />
           </div>
           <Checkbox label="Coupon is Active & Redeemable" checked={form.active} set={(active) => setForm({ ...form, active })} />
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--hexa-border)]">
-            <button type="button" onClick={() => setModalOpen(false)} className="hexa-btn-secondary text-xs">
+            <button type="button" onClick={() => !actionBusy && setModalOpen(false)} className="hexa-btn-secondary text-xs">
               Cancel
             </button>
-            <button type="submit" className="hexa-btn text-xs !py-2 !px-4">
+            <button type="submit" className="hexa-btn text-xs !py-2 !px-4" disabled={actionBusy}>
               <HugeiconsIcon icon={FloppyDiskIcon} size={15} /> {editingId ? 'Save Changes' : 'Create Coupon'}
             </button>
           </div>
@@ -304,20 +431,32 @@ function newBundleComponent() {
 }
 
 function Bundles() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
+  const [listQuery, setListQuery] = useState('')
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const [products, setProducts] = useState([])
   const [form, setForm] = useState(emptyBundle)
   const [editingId, setEditingId] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const { notify } = useToast()
 
-  const load = async () => {
+  const loadData = async () => {
     const [bundleRes, productRes] = await Promise.all([
       adminGet('/features/bundles'),
       adminGet('/products', { limit: 200 }),
     ])
     setRows(bundleRes.data || [])
     setProducts(productRes.data || [])
+  }
+
+  const load = async () => {
+    setListLoading(true)
+    setListError('')
+    try { await loadData() }
+    catch (error) { setListError(apiErrorMessage(error, 'Unable to load this section')) }
+    finally { setListLoading(false) }
   }
 
   useEffect(() => { load().catch(() => {}) }, [])
@@ -337,7 +476,7 @@ function Bundles() {
     setForm({
       name: bundle.name || '',
       code: bundle.code || '',
-      shortDescription: bundle.shortDescription || '',
+      shortDescription: bundle.shortDescription || bundle.subtitle || '',
       description: bundle.description || '',
       regularPrice: Number(bundle.regularPrice || 0),
       salePrice: Number(bundle.salePrice || 0),
@@ -368,8 +507,15 @@ function Bundles() {
     setForm((current) => ({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }))
   }
 
-  const save = async (event) => {
+  const save = guard(async (event) => {
     event.preventDefault()
+    if (form.startsAt && form.endsAt && new Date(form.endsAt) <= new Date(form.startsAt)) {
+      notify('End date must be after the start date', 'error')
+      return
+    }
+    if (!form.name.trim() || ![form.salePrice, form.regularPrice].every((price) => Number.isFinite(Number(price)) && Number(price) >= 0)) {
+      notify('Enter a bundle name and valid non-negative prices', 'error'); return
+    }
     const validItems = form.items.filter((item) => item.product)
     if (validItems.length < 2) {
       notify('A bundle needs at least two product components', 'error')
@@ -403,6 +549,8 @@ function Bundles() {
       })),
     }
 
+    if (editingId && !(await ask('Update this bundle and its component configuration?', { title: 'Update bundle', label: 'Save changes', danger: false }))) return
+
     try {
       if (editingId) await adminPut(`/features/bundles/${editingId}`, payload)
       else await adminPost('/features/bundles', payload)
@@ -413,10 +561,10 @@ function Bundles() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
 
-  const remove = async (bundle) => {
-    if (!window.confirm(`Delete bundle "${bundle.name}"? It will also be removed from active carts and campaign/coupon targets.`)) return
+  const remove = guard(async (bundle) => {
+    if (!(await ask(`Delete bundle "${bundle.name}"? It will also be removed from active carts and campaign/coupon targets.`, { title: 'Confirm removal', label: 'Remove', danger: true }))) return
     try {
       await adminDelete(`/features/bundles/${bundle._id}`)
       notify('Bundle deleted')
@@ -425,11 +573,13 @@ function Bundles() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
+
+  const visibleRows = rows.filter((bundle) => [ bundle.code, bundle.name, bundle.headline, bundle.description, bundle.shortDescription ].filter(Boolean).join(' ').toLowerCase().includes(listQuery.trim().toLowerCase()))
 
   return (
     <>
-      <ListCard
+      <ListCard search={{ value: listQuery, set: setListQuery, label: "Search bundles", count: visibleRows.length, total: rows.length }} loading={listLoading} error={listError} onRetry={load}
         title={`Product Bundles (${rows.length})`}
         action={
           <button
@@ -441,19 +591,19 @@ function Bundles() {
           </button>
         }
       >
-        {rows.length ? rows.map((bundle) => (
+        {visibleRows.length ? visibleRows.map((bundle) => (
           <Row
             key={bundle._id}
             title={
               <span className="flex items-center gap-2">
                 <span className="font-bold text-white">{bundle.name}</span>
                 {bundle.badge && (
-                  <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-400 uppercase">
+                  <span className="rounded bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-xs font-bold text-emerald-400 uppercase">
                     {bundle.badge}
                   </span>
                 )}
                 {bundle.featured && (
-                  <span className="rounded bg-purple-500/15 border border-purple-500/30 px-1.5 py-0.5 text-[10px] font-bold text-purple-300">
+                  <span className="rounded bg-purple-500/15 border border-purple-500/30 px-1.5 py-0.5 text-xs font-bold text-purple-300">
                     Featured
                   </span>
                 )}
@@ -461,40 +611,40 @@ function Bundles() {
             }
             sub={`${bundle.items?.length || 0} component(s) included · Sale Price: ৳${Number(bundle.salePrice || 0).toLocaleString()} ${bundle.regularPrice ? `(Regular: ৳${Number(bundle.regularPrice).toLocaleString()})` : ''} · ${bundle.shortDescription || bundle.subtitle || ''}`}
             status={bundle.status}
-            actions={<CrudActions onEdit={() => edit(bundle)} onDelete={() => remove(bundle)} />}
+            actions={<CrudActions disabled={actionBusy} onEdit={() => edit(bundle)} onDelete={() => remove(bundle)} />}
           />
-        )) : <EmptyAdminRow text="No product bundles created yet. Click 'Add Bundle' above." />}
+        )) : <EmptyAdminRow text={listQuery.trim() ? "No matching records. Try another search." : "No product bundles created yet. Click 'Add Bundle' above."} />}
       </ListCard>
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !actionBusy && setModalOpen(false)}
         title={editingId ? `Edit Bundle: ${form.name}` : 'Create First-Class Bundle'}
         maxWidth="max-w-3xl"
       >
-        <form onSubmit={save} className="space-y-4 text-xs">
+        <form onSubmit={save} className="growth-form space-y-5 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Input label="Bundle Name *" value={form.name} set={(name) => setForm({ ...form, name })} placeholder="e.g. Creator Ultimate Pack" required />
-            <Input label="URL Slug (optional)" value={form.slug} set={(slug) => setForm({ ...form, slug })} placeholder="e.g. creator-ultimate-pack" />
+            <Input label="Bundle Name *" value={form.name} set={(name) => setForm({ ...form, name })} required />
+            <Input label="Bundle code (optional)" value={form.code} set={(code) => setForm({ ...form, code })} />
           </div>
-          <Input label="Subtitle / Short Hook" value={form.subtitle} set={(subtitle) => setForm({ ...form, subtitle })} placeholder="e.g. Netflix Premium + Spotify Duo combo" />
+          <Input label="Short description" value={form.shortDescription} set={(shortDescription) => setForm({ ...form, shortDescription })} />
           <TextArea label="Full Description" value={form.description} set={(description) => setForm({ ...form, description })} rows={2} />
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <Input label="Bundle Sale Price (৳) *" type="number" value={form.price} set={(price) => setForm({ ...form, price })} required />
+            <Input label="Bundle Sale Price (৳) *" type="number" value={form.salePrice} set={(salePrice) => setForm({ ...form, salePrice })} required />
             <Input label="Original / Strike Price (৳)" type="number" value={form.regularPrice} set={(regularPrice) => setForm({ ...form, regularPrice })} />
-            <Input label="Promotional Badge" value={form.badge} set={(badge) => setForm({ ...form, badge })} placeholder="e.g. SAVE 25%" />
+            <Input label="Thumbnail image URL" value={form.imageUrl} set={(imageUrl) => setForm({ ...form, imageUrl })} />
           </div>
 
           <div className="rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)]/60 p-3">
-            <Input label="Banner Image URL" value={form.bannerImageUrl} set={(bannerImageUrl) => setForm({ ...form, bannerImageUrl })} placeholder="https://..." />
+            <Input label="Banner Image URL" value={form.bannerImageUrl} set={(bannerImageUrl) => setForm({ ...form, bannerImageUrl })} />
           </div>
 
           <div className="rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-3 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-white">Bundle Components (Minimum 2)</p>
-                <p className="text-[11px] text-[var(--hexa-muted)]">Choose products/variants and quantities that comprise this bundle.</p>
+                <p className="text-xs font-bold text-[var(--hexa-text)]">Bundle Components (Minimum 2)</p>
+                <p className="text-xs text-[var(--hexa-muted)]">Choose products/variants and quantities that comprise this bundle.</p>
               </div>
               <button
                 type="button"
@@ -509,9 +659,9 @@ function Bundles() {
                 const product = products.find((entry) => entry._id === item.product)
                 const variants = (product?.variants || []).filter((variant) => variant.active)
                 return (
-                  <div key={`${index}-${item.product}-${item.variantId}`} className="grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-2.5 sm:grid-cols-[1fr_1fr_90px_36px] items-center">
+                  <div key={index} className="grid gap-2 rounded-xl border border-white/5 bg-white/[0.02] p-2.5 sm:grid-cols-[1fr_1fr_90px_36px] items-center">
                     <select
-                      className="hexa-input text-xs"
+                      aria-label={`Product for component ${index + 1}`} className="hexa-input min-h-[44px] text-sm"
                       value={item.product}
                       onChange={(event) => updateComponent(index, { product: event.target.value, variantId: '' })}
                       required
@@ -519,12 +669,12 @@ function Bundles() {
                       <option value="">Select product...</option>
                       {products.filter((entry) => entry.status !== 'archived').map((entry) => <option key={entry._id} value={entry._id}>{entry.name}</option>)}
                     </select>
-                    <select className="hexa-input text-xs" value={item.variantId} onChange={(event) => updateComponent(index, { variantId: event.target.value })}>
+                    <select aria-label={`Variant for component ${index + 1}`} className="hexa-input min-h-[44px] text-sm" value={item.variantId} onChange={(event) => updateComponent(index, { variantId: event.target.value })}>
                       <option value="">Base product / Default</option>
                       {variants.map((variant) => <option key={variant._id} value={variant._id}>{variant.name}</option>)}
                     </select>
-                    <input className="hexa-input text-xs" type="number" min="1" max="20" value={item.quantity} onChange={(event) => updateComponent(index, { quantity: Number(event.target.value) })} title="Quantity per bundle" placeholder="Qty" />
-                    <button type="button" onClick={() => removeComponent(index)} disabled={form.items.length <= 2} className="rounded-lg p-1.5 text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-20 disabled:cursor-not-allowed" title="Remove component">
+                    <input className="hexa-input min-h-[44px] text-sm" type="number" min="1" max="20" value={item.quantity} onChange={(event) => updateComponent(index, { quantity: Number(event.target.value) })} title="Quantity per bundle" aria-label={`Quantity for component ${index + 1}`} />
+                    <button type="button" onClick={() => removeComponent(index)} disabled={form.items.length <= 2} className="rounded-lg p-1.5 text-rose-400 transition hover:bg-rose-500/10 disabled:opacity-20 disabled:cursor-not-allowed" title="Remove component" aria-label={`Remove component ${index + 1}`}>
                       <HugeiconsIcon icon={Delete02Icon} size={15} className="mx-auto" />
                     </button>
                   </div>
@@ -535,17 +685,17 @@ function Bundles() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <Select label="Status" value={form.status} set={(status) => setForm({ ...form, status })} options={['active', 'inactive', 'archived']} />
-            <Input label="Tags (comma separated)" value={form.tags} set={(tags) => setForm({ ...form, tags })} placeholder="gaming, streaming" />
+            <Input label="Tags (comma separated)" value={form.tags} set={(tags) => setForm({ ...form, tags })} />
             <DateInput label="Starts At" value={form.startsAt} set={(startsAt) => setForm({ ...form, startsAt })} />
             <DateInput label="Ends At" value={form.endsAt} set={(endsAt) => setForm({ ...form, endsAt })} />
           </div>
           <Checkbox label="Feature on storefront homepage & highlights" checked={form.featured} set={(featured) => setForm({ ...form, featured })} />
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--hexa-border)]">
-            <button type="button" onClick={() => setModalOpen(false)} className="hexa-btn-secondary text-xs">
+            <button type="button" onClick={() => !actionBusy && setModalOpen(false)} className="hexa-btn-secondary text-xs">
               Cancel
             </button>
-            <button type="submit" className="hexa-btn text-xs !py-2 !px-4">
+            <button type="submit" className="hexa-btn text-xs !py-2 !px-4" disabled={actionBusy}>
               <HugeiconsIcon icon={FloppyDiskIcon} size={15} /> {editingId ? 'Save Changes' : 'Create Bundle'}
             </button>
           </div>
@@ -576,7 +726,11 @@ const emptyPromotion = {
 }
 
 function Promotions() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
+  const [listQuery, setListQuery] = useState('')
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [bundles, setBundles] = useState([])
@@ -585,7 +739,7 @@ function Promotions() {
   const [modalOpen, setModalOpen] = useState(false)
   const { notify } = useToast()
 
-  const load = async () => {
+  const loadData = async () => {
     const [promotionRes, productRes, categoryRes, bundleRes] = await Promise.all([
       adminGet('/features/promotions'),
       adminGet('/products', { limit: 200 }),
@@ -596,6 +750,14 @@ function Promotions() {
     setProducts(productRes.data || [])
     setCategories(categoryRes.data || [])
     setBundles(bundleRes.data || [])
+  }
+
+  const load = async () => {
+    setListLoading(true)
+    setListError('')
+    try { await loadData() }
+    catch (error) { setListError(apiErrorMessage(error, 'Unable to load this section')) }
+    finally { setListLoading(false) }
   }
 
   useEffect(() => { load().catch(() => {}) }, [])
@@ -630,8 +792,15 @@ function Promotions() {
     setModalOpen(true)
   }
 
-  const save = async (event) => {
+  const save = guard(async (event) => {
     event.preventDefault()
+    if (form.startsAt && form.endsAt && new Date(form.endsAt) <= new Date(form.startsAt)) {
+      notify('End date must be after the start date', 'error')
+      return
+    }
+    if (!form.name.trim() || (form.discountType !== 'display_only' && (!Number.isFinite(Number(form.discountValue)) || Number(form.discountValue) <= 0 || (form.discountType === 'percent' && Number(form.discountValue) > 100)))) {
+      notify('Enter a campaign name and a valid discount value', 'error'); return
+    }
     if (form.discountType !== 'display_only' && form.scope === 'targeted' && !form.products.length && !form.categories.length && !form.bundles.length) {
       notify('A targeted discount campaign needs at least one product, category or bundle', 'error')
       return
@@ -657,6 +826,8 @@ function Promotions() {
       displayOrder: Number(form.displayOrder || 0),
     }
 
+    if (editingId && !(await ask('Update the campaign configuration?', { title: 'Update campaign', label: 'Save changes', danger: false }))) return
+
     try {
       if (editingId) await adminPut(`/features/promotions/${editingId}`, payload)
       else await adminPost('/features/promotions', payload)
@@ -667,10 +838,10 @@ function Promotions() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
 
-  const remove = async (promotion) => {
-    if (!window.confirm(`Delete campaign "${promotion.name}"?`)) return
+  const remove = guard(async (promotion) => {
+    if (!(await ask(`Delete campaign "${promotion.name}"?`, { title: 'Confirm removal', label: 'Remove', danger: true }))) return
     try {
       await adminDelete(`/features/promotions/${promotion._id}`)
       notify('Campaign deleted')
@@ -679,11 +850,13 @@ function Promotions() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
+
+  const visibleRows = rows.filter((promotion) => [ promotion.code, promotion.name, promotion.headline, promotion.description, promotion.shortDescription ].filter(Boolean).join(' ').toLowerCase().includes(listQuery.trim().toLowerCase()))
 
   return (
     <>
-      <ListCard
+      <ListCard search={{ value: listQuery, set: setListQuery, label: "Search campaigns", count: visibleRows.length, total: rows.length }} loading={listLoading} error={listError} onRetry={load}
         title="Promotions / campaigns"
         action={
           <button
@@ -697,28 +870,28 @@ function Promotions() {
           </button>
         }
       >
-        {rows.length ? (
-          rows.map((promotion) => (
+        {visibleRows.length ? (
+          visibleRows.map((promotion) => (
             <Row
               key={promotion._id}
               title={promotion.headline || promotion.name}
               sub={`${promotion.discountType === 'display_only' ? 'Display campaign' : `${promotion.discountType} ${promotion.discountValue}`} · ${promotion.scope || 'targeted'} · ${targetSummary(promotion.products, promotion.categories, promotion.bundles)}`}
               status={promotion.active ? 'active' : 'inactive'}
-              actions={<CrudActions onEdit={() => edit(promotion)} onDelete={() => remove(promotion)} />}
+              actions={<CrudActions disabled={actionBusy} onEdit={() => edit(promotion)} onDelete={() => remove(promotion)} />}
             />
           ))
         ) : (
-          <EmptyAdminRow text="No campaigns yet." />
+          <EmptyAdminRow text={listQuery.trim() ? "No matching records. Try another search." : "No campaigns yet."} />
         )}
       </ListCard>
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !actionBusy && setModalOpen(false)}
         title={editingId ? 'Edit Campaign' : 'Create Campaign'}
         maxWidth="max-w-2xl"
       >
-        <form onSubmit={save} className="space-y-4">
+        <form onSubmit={save} className="growth-form space-y-5">
           <Input label="Campaign name" value={form.name} set={(name) => setForm({ ...form, name })} required />
           <Input label="Headline" value={form.headline} set={(headline) => setForm({ ...form, headline })} />
           <TextArea label="Description" value={form.description} set={(description) => setForm({ ...form, description })} rows={3} />
@@ -737,16 +910,16 @@ function Promotions() {
 
           {form.scope === 'targeted' && (
             <TargetEditor
-              title="Campaign targets"
+              title="Campaign targets" emptyMeansAll={false}
               products={products}
               categories={categories}
               bundles={bundles}
               productIds={form.products}
               categoryIds={form.categories}
               bundleIds={form.bundles}
-              setProductIds={(productIds) => setForm({ ...form, products: productIds })}
-              setCategoryIds={(categoryIds) => setForm({ ...form, categories: categoryIds })}
-              setBundleIds={(bundleIds) => setForm({ ...form, bundles: bundleIds })}
+              setProductIds={(productIds) => setForm((current) => ({ ...current, products: productIds }))}
+              setCategoryIds={(categoryIds) => setForm((current) => ({ ...current, categories: categoryIds }))}
+              setBundleIds={(bundleIds) => setForm((current) => ({ ...current, bundles: bundleIds }))}
             />
           )}
 
@@ -758,10 +931,10 @@ function Promotions() {
           <Checkbox label="Active" checked={form.active} set={(active) => setForm({ ...form, active })} />
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--hexa-border)]">
-            <button type="button" onClick={() => setModalOpen(false)} className="hexa-btn-secondary text-xs">
+            <button type="button" onClick={() => !actionBusy && setModalOpen(false)} className="hexa-btn-secondary text-xs">
               Cancel
             </button>
-            <button type="submit" className="hexa-btn text-xs !py-2 !px-4">
+            <button type="submit" className="hexa-btn text-xs !py-2 !px-4" disabled={actionBusy}>
               <HugeiconsIcon icon={FloppyDiskIcon} size={15} /> {editingId ? 'Save Changes' : 'Create Campaign'}
             </button>
           </div>
@@ -772,6 +945,7 @@ function Promotions() {
 }
 
 function Support() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('all')
@@ -815,7 +989,7 @@ function Support() {
     }
   }
 
-  const handleSendReply = async (e) => {
+  const handleSendReply = guard(async (e) => {
     e.preventDefault()
     if (!replyMessage.trim() || !activeTicket) return
     setSending(true)
@@ -828,7 +1002,7 @@ function Support() {
         await adminPatch(`/features/support-tickets/${activeTicket._id}/status`, {
           priority: replyPriority,
           status: replyStatus,
-        }).catch(() => {})
+        }).catch((error) => notify(apiErrorMessage(error, 'Reply sent, but priority could not be updated'), 'error'))
       }
       notify('Reply sent successfully', 'success')
       setReplyMessage('')
@@ -840,10 +1014,12 @@ function Support() {
     } finally {
       setSending(false)
     }
-  }
+  })
 
-  const handleStatusChange = async (status) => {
+  const handleStatusChange = guard(async (status) => {
     if (!activeTicket) return
+    if (!(await ask(`Change this ticket to ${status.replaceAll('_', ' ')}?`, { title: 'Update ticket status', label: 'Update status', danger: false }))) return
+
     try {
       await adminPatch(`/features/support-tickets/${activeTicket._id}/status`, { status })
       notify(`Ticket status set to ${status}`, 'success')
@@ -853,9 +1029,9 @@ function Support() {
     } catch (err) {
       notify(apiErrorMessage(err), 'error')
     }
-  }
+  })
 
-  const handleAiAnalyze = async () => {
+  const handleAiAnalyze = guard(async () => {
     if (!activeTicket) return
     setAnalyzingAi(true)
     try {
@@ -883,7 +1059,7 @@ function Support() {
     } finally {
       setAnalyzingAi(false)
     }
-  }
+  })
 
   const filteredRows = rows.filter((r) => {
     if (priorityFilter !== 'all' && r.priority !== priorityFilter) return false
@@ -898,11 +1074,11 @@ function Support() {
       <ListCard
         title={`Customer Support Tickets (${filteredRows.length})`}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <select
-              value={statusFilter}
+              aria-label="Ticket status" value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="hexa-input !py-1 text-xs"
+              className="hexa-input text-sm"
             >
               <option value="all">All Statuses</option>
               <option value="open">Open</option>
@@ -911,18 +1087,18 @@ function Support() {
               <option value="closed">Closed / Resolved</option>
             </select>
             <select
-              value={escalationFilter}
+              aria-label="Ticket channel" value={escalationFilter}
               onChange={(e) => setEscalationFilter(e.target.value)}
-              className="hexa-input !py-1 text-xs"
+              className="hexa-input text-sm"
             >
               <option value="all">All Channels</option>
-              <option value="escalated">⚠️ AI Escalated Only</option>
-              <option value="ai_handled">🤖 AI Handled</option>
+              <option value="escalated">AI escalated only</option>
+              <option value="ai_handled">AI handled</option>
             </select>
             <select
-              value={priorityFilter}
+              aria-label="Ticket priority" value={priorityFilter}
               onChange={(e) => setPriorityFilter(e.target.value)}
-              className="hexa-input !py-1 text-xs"
+              className="hexa-input text-sm"
             >
               <option value="all">All Priorities</option>
               <option value="urgent">Urgent</option>
@@ -930,7 +1106,7 @@ function Support() {
               <option value="medium">Medium</option>
               <option value="low">Low</option>
             </select>
-            <button onClick={load} className="hexa-btn-secondary !py-1 text-xs">
+            <button onClick={load} aria-label="Refresh records" className="hexa-btn-secondary !py-1 text-xs">
               <HugeiconsIcon icon={RefreshIcon} size={14} />
             </button>
           </div>
@@ -955,7 +1131,7 @@ function Support() {
                     <span className="font-mono font-bold text-xs text-purple-400">{ticket.ticketNumber}</span>
                     <span className="font-semibold text-sm text-[var(--hexa-text)]">{ticket.subject}</span>
                     <StatusBadge value={ticket.status} />
-                    <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                    <span className={`rounded-md px-2 py-0.5 text-xs font-bold uppercase ${
                       ticket.priority === 'urgent' ? 'bg-rose-500/20 text-rose-400' :
                       ticket.priority === 'high' ? 'bg-amber-500/20 text-amber-400' :
                       'bg-slate-500/20 text-slate-400'
@@ -964,13 +1140,13 @@ function Support() {
                     </span>
 
                     {needsAction && (
-                      <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
-                        <span>⚠️</span> AI Escalated: Action Required
+                      <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                        <HugeiconsIcon icon={Alert02Icon} size={14} /> AI Escalated: Action Required
                       </span>
                     )}
 
                     {!needsAction && ticket.aiHandled && (
-                      <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                      <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
                         <span>🤖</span> AI Handled
                       </span>
                     )}
@@ -979,7 +1155,7 @@ function Support() {
                     <span>Customer: <strong className="text-[var(--hexa-text)]">{ticket.user?.name || 'Customer'}</strong> ({ticket.user?.email || '—'})</span>
                     <span>Category: {ticket.category || 'General'}</span>
                     {ticket.aiReport?.sentiment && (
-                      <span className="capitalize">Sentiment: <span className="text-gray-300 font-medium">{ticket.aiReport.sentiment}</span></span>
+                      <span className="capitalize">Sentiment: <span className="text-[var(--hexa-text)] font-medium">{ticket.aiReport.sentiment}</span></span>
                     )}
                     <span>Last activity: {new Date(ticket.lastReplyAt || ticket.createdAt).toLocaleString()}</span>
                   </div>
@@ -1004,23 +1180,23 @@ function Support() {
       {/* Ticket Conversation Modal */}
       <Modal
         open={Boolean(activeTicket)}
-        onClose={() => setActiveTicket(null)}
+        onClose={() => !actionBusy && setActiveTicket(null)}
         title={activeTicket ? `Ticket ${activeTicket.ticketNumber}: ${activeTicket.subject}` : 'Support Ticket'}
         maxWidth="max-w-2xl"
       >
         {activeTicket && (
-          <div className="space-y-4 text-xs">
+          <div className="space-y-5 text-sm">
             {/* Header info */}
             <div className="rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)]/60 p-3 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-gray-200">{ticketDetails?.user?.name || activeTicket.user?.name}</span>
-                  <span className="text-gray-400">({ticketDetails?.user?.email || activeTicket.user?.email})</span>
-                  {ticketDetails?.user?.phone && <span className="text-gray-400">· {ticketDetails.user.phone}</span>}
+                  <span className="font-bold text-[var(--hexa-text)]">{ticketDetails?.user?.name || activeTicket.user?.name}</span>
+                  <span className="text-[var(--hexa-muted)]">({ticketDetails?.user?.email || activeTicket.user?.email})</span>
+                  {ticketDetails?.user?.phone && <span className="text-[var(--hexa-muted)]">· {ticketDetails.user.phone}</span>}
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusBadge value={ticketDetails?.status || activeTicket.status} />
-                  <span className="rounded px-2 py-0.5 text-[10px] font-bold uppercase bg-purple-500/15 text-purple-300">
+                  <span className="rounded px-2 py-0.5 text-xs font-bold uppercase bg-purple-500/15 text-purple-300">
                     {ticketDetails?.priority || activeTicket.priority}
                   </span>
                 </div>
@@ -1046,9 +1222,9 @@ function Support() {
                         : 'AI Support Agent Diagnosis (Self-Resolved / In Progress)'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[10px]">
+                  <div className="flex items-center gap-1.5 text-xs">
                     {currentReport.sentiment && (
-                      <span className="rounded px-2 py-0.5 font-semibold uppercase bg-white/10 text-gray-200">
+                      <span className="rounded px-2 py-0.5 font-semibold uppercase bg-white/10 text-[var(--hexa-text)]">
                         Sentiment: {currentReport.sentiment}
                       </span>
                     )}
@@ -1065,21 +1241,21 @@ function Support() {
 
                 {currentReport.issueSummary && (
                   <div>
-                    <span className="text-[10px] font-semibold uppercase text-gray-400 tracking-wider">Issue Summary:</span>
-                    <p className="text-xs text-gray-200 mt-0.5 leading-relaxed">{currentReport.issueSummary}</p>
+                    <span className="text-xs font-semibold uppercase text-[var(--hexa-muted)] tracking-wider">Issue Summary:</span>
+                    <p className="text-xs text-[var(--hexa-text)] mt-0.5 leading-relaxed">{currentReport.issueSummary}</p>
                   </div>
                 )}
 
                 {currentReport.escalationReason && (
                   <div>
-                    <span className="text-[10px] font-semibold uppercase text-amber-300/90 tracking-wider">Escalation Trigger:</span>
+                    <span className="text-xs font-semibold uppercase text-amber-300/90 tracking-wider">Escalation Trigger:</span>
                     <p className="text-xs text-amber-200 mt-0.5 leading-relaxed">{currentReport.escalationReason}</p>
                   </div>
                 )}
 
                 {currentReport.recommendedAction && (
                   <div className="rounded-lg bg-black/40 border border-emerald-500/30 p-2.5">
-                    <span className="text-[10px] font-bold uppercase text-emerald-400 tracking-wider flex items-center gap-1.5">
+                    <span className="text-xs font-bold uppercase text-emerald-400 tracking-wider flex items-center gap-1.5">
                       <span>🛠️</span> Recommended Administrator Action:
                     </span>
                     <p className="text-xs text-emerald-200 font-medium mt-1 leading-relaxed">{currentReport.recommendedAction}</p>
@@ -1091,11 +1267,11 @@ function Support() {
             {/* Conversation Messages Thread */}
             <div className="max-h-[350px] overflow-y-auto space-y-3 p-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] custom-scrollbar">
               <div className="rounded-xl p-3 bg-white/[0.04] border border-white/5 space-y-1">
-                <div className="flex items-center justify-between text-[11px] text-gray-400">
-                  <span className="font-semibold text-gray-200">{activeTicket.user?.name || 'Customer'} (Original Inquiry)</span>
+                <div className="flex items-center justify-between text-xs text-[var(--hexa-muted)]">
+                  <span className="font-semibold text-[var(--hexa-text)]">{activeTicket.user?.name || 'Customer'} (Original Inquiry)</span>
                   <span>{new Date(activeTicket.createdAt).toLocaleString()}</span>
                 </div>
-                <p className="text-sm text-gray-200 whitespace-pre-wrap">{ticketDetails?.description || activeTicket.description || activeTicket.subject}</p>
+                <p className="text-sm text-[var(--hexa-text)] whitespace-pre-wrap">{ticketDetails?.description || activeTicket.description || activeTicket.subject}</p>
               </div>
 
               {(ticketDetails?.messages || []).map((msg, i) => {
@@ -1112,27 +1288,27 @@ function Support() {
                         : 'mr-auto bg-white/[0.04] border border-white/5'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-3 text-[11px]">
-                      <span className={`font-bold ${isAi ? 'text-cyan-300' : isAdmin ? 'text-purple-300' : 'text-gray-300'}`}>
-                        {isAi ? '🤖 HEXA AI Support Assistant' : isAdmin ? '🛡️ HEXA Staff Support' : (msg.sender?.name || activeTicket.user?.name || 'Customer')}
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className={`font-bold ${isAi ? 'text-cyan-300' : isAdmin ? 'text-purple-300' : 'text-[var(--hexa-text)]'}`}>
+                        {isAi ? 'HEXA AI Support Assistant' : isAdmin ? 'HEXA Staff Support' : (msg.sender?.name || activeTicket.user?.name || 'Customer')}
                       </span>
-                      <span className="text-gray-400 text-[10px]">{msg.createdAt ? new Date(msg.createdAt).toLocaleString() : ''}</span>
+                      <span className="text-[var(--hexa-muted)] text-xs">{msg.createdAt ? new Date(msg.createdAt).toLocaleString() : ''}</span>
                     </div>
-                    <RichMessage content={msg.message} className="text-xs text-gray-200" />
+                    <RichMessage content={msg.message} className="text-xs text-[var(--hexa-text)]" />
                   </div>
                 )
               })}
             </div>
 
             {/* Reply and status form */}
-            <form onSubmit={handleSendReply} className="space-y-3 pt-2 border-t border-[var(--hexa-border)]">
-              <div className="grid grid-cols-2 gap-2">
+            <form onSubmit={handleSendReply} className="growth-form space-y-3 pt-2 border-t border-[var(--hexa-border)]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-400 mb-1">Set Ticket Status on Reply</label>
-                  <select
+                  <label className="block text-xs font-semibold text-[var(--hexa-muted)] mb-1">Set Ticket Status on Reply</label>
+                  <select aria-label="Set Ticket Status on Reply"
                     value={replyStatus}
                     onChange={(e) => setReplyStatus(e.target.value)}
-                    className="hexa-input !py-1 text-xs"
+                    className="hexa-input text-sm"
                   >
                     <option value="waiting_customer">Waiting for Customer</option>
                     <option value="in_progress">In Progress / Investigating</option>
@@ -1141,11 +1317,11 @@ function Support() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-gray-400 mb-1">Priority</label>
-                  <select
+                  <label className="block text-xs font-semibold text-[var(--hexa-muted)] mb-1">Priority</label>
+                  <select aria-label="Priority"
                     value={replyPriority}
                     onChange={(e) => setReplyPriority(e.target.value)}
-                    className="hexa-input !py-1 text-xs"
+                    className="hexa-input text-sm"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -1157,14 +1333,14 @@ function Support() {
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-gray-300">Admin Response</label>
+                  <label className="text-xs font-semibold text-[var(--hexa-text)]">Admin Response</label>
                   <button
                     type="button"
-                    disabled={analyzingAi}
+                    disabled={actionBusy || analyzingAi || !ticketDetails}
                     onClick={handleAiAnalyze}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-purple-400 hover:text-purple-300 transition bg-purple-500/10 px-2 py-0.5 rounded-lg border border-purple-500/20 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-400 hover:text-purple-300 transition bg-purple-500/10 px-2 py-0.5 rounded-lg border border-purple-500/20 disabled:opacity-50"
                   >
-                    <span>{analyzingAi ? '⏳ Analyzing...' : '✨ AI Analyze & Draft Reply'}</span>
+                    <span>{analyzingAi ? '⏳ Analyzing...' : 'AI analysis & draft reply'}</span>
                   </button>
                 </div>
                 <textarea
@@ -1172,8 +1348,7 @@ function Support() {
                   rows={3}
                   value={replyMessage}
                   onChange={(e) => setReplyMessage(e.target.value)}
-                  placeholder="Type your response to the customer..."
-                  className="hexa-input text-xs"
+                  className="hexa-input min-h-[44px] text-sm"
                 />
               </div>
 
@@ -1181,15 +1356,15 @@ function Support() {
                 <div className="flex gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleStatusChange('closed')}
-                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                    disabled={actionBusy || !ticketDetails} onClick={() => handleStatusChange('closed')}
+                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
                   >
                     Close Ticket
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleStatusChange('in_progress')}
-                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+                    disabled={actionBusy || !ticketDetails} onClick={() => handleStatusChange('in_progress')}
+                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
                   >
                     Mark In Progress
                   </button>
@@ -1198,14 +1373,14 @@ function Support() {
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setActiveTicket(null)}
+                    onClick={() => !actionBusy && setActiveTicket(null)}
                     className="hexa-btn-secondary !py-1.5 text-xs"
                   >
                     Done
                   </button>
                   <button
                     type="submit"
-                    disabled={sending}
+                    disabled={actionBusy || sending || !ticketDetails}
                     className="hexa-btn !py-1.5 !px-4 text-xs font-bold"
                   >
                     {sending ? 'Sending...' : 'Send Reply'}
@@ -1221,6 +1396,7 @@ function Support() {
 }
 
 function Refunds() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [modalItem, setModalItem] = useState(null)
@@ -1247,7 +1423,7 @@ function Refunds() {
     setCreditWallet(true)
   }
 
-  const submitRefundAction = async (e) => {
+  const submitRefundAction = guard(async (e) => {
     e.preventDefault()
     if (!modalItem) return
     setProcessing(true)
@@ -1265,7 +1441,7 @@ function Refunds() {
     } finally {
       setProcessing(false)
     }
-  }
+  })
 
   return (
     <>
@@ -1287,18 +1463,18 @@ function Refunds() {
                   <span className="font-bold text-sm text-[var(--hexa-text)]">
                     {refund.order?.orderNumber ? `#${refund.order.orderNumber}` : 'Order'}
                   </span>
-                  <span className="font-black text-sm text-purple-400">
+                  <span className="font-semibold text-sm text-purple-400">
                     ৳{Number(refund.requestedAmount || 0).toLocaleString()}
                   </span>
                   <StatusBadge value={refund.status} />
                 </div>
                 <div className="mt-1 text-xs text-[var(--hexa-muted)] space-y-0.5">
                   <p>Customer: <strong className="text-[var(--hexa-text)]">{refund.user?.name || 'Customer'}</strong> ({refund.user?.email || '—'})</p>
-                  <p>Reason: <span className="text-gray-300">{refund.reason || 'No reason specified'}</span></p>
+                  <p>Reason: <span className="text-[var(--hexa-text)]">{refund.reason || 'No reason specified'}</span></p>
                   {refund.adminNote && (
-                    <p className="text-amber-400 font-mono text-[11px]">Admin Note: {refund.adminNote}</p>
+                    <p className="text-amber-400 font-mono text-xs">Admin Note: {refund.adminNote}</p>
                   )}
-                  <p className="text-[11px] text-gray-400">Requested on: {new Date(refund.createdAt).toLocaleString()}</p>
+                  <p className="text-xs text-[var(--hexa-muted)]">Requested on: {new Date(refund.createdAt).toLocaleString()}</p>
                 </div>
               </div>
 
@@ -1328,7 +1504,7 @@ function Refunds() {
                     </button>
                   </>
                 ) : (
-                  <span className="text-xs text-gray-500 font-semibold uppercase">Resolved</span>
+                  <span className="text-xs text-[var(--hexa-muted)] font-semibold uppercase">Resolved</span>
                 )}
               </div>
             </div>
@@ -1341,25 +1517,25 @@ function Refunds() {
       {/* Refund Review & Action Modal */}
       <Modal
         open={Boolean(modalItem)}
-        onClose={() => setModalItem(null)}
+        onClose={() => !actionBusy && setModalItem(null)}
         title="Process Refund Request"
         maxWidth="max-w-md"
       >
         {modalItem && (
-          <form onSubmit={submitRefundAction} className="space-y-4 text-xs">
+          <form onSubmit={submitRefundAction} className="growth-form space-y-5 text-sm">
             <div className="rounded-xl border border-purple-500/20 bg-purple-500/[0.04] p-3 space-y-1">
-              <p className="text-[var(--hexa-muted)]">Order: <strong className="text-gray-100">#{modalItem.order?.orderNumber}</strong></p>
-              <p className="text-[var(--hexa-muted)]">Customer: <strong className="text-gray-100">{modalItem.user?.name}</strong> ({modalItem.user?.email})</p>
+              <p className="text-[var(--hexa-muted)]">Order: <strong className="text-[var(--hexa-text)]">#{modalItem.order?.orderNumber}</strong></p>
+              <p className="text-[var(--hexa-muted)]">Customer: <strong className="text-[var(--hexa-text)]">{modalItem.user?.name}</strong> ({modalItem.user?.email})</p>
               <p className="text-[var(--hexa-muted)]">Requested Amount: <strong className="text-purple-400 font-bold text-sm">৳{modalItem.requestedAmount}</strong></p>
-              <p className="text-[var(--hexa-muted)]">Reason: <span className="text-gray-200">{modalItem.reason}</span></p>
+              <p className="text-[var(--hexa-muted)]">Reason: <span className="text-[var(--hexa-text)]">{modalItem.reason}</span></p>
             </div>
 
             <div>
               <label className="block font-semibold text-[var(--hexa-text)] mb-1">Set Status</label>
-              <select
+              <select aria-label="Set Status"
                 value={targetStatus}
                 onChange={(e) => setTargetStatus(e.target.value)}
-                className="hexa-input text-xs"
+                className="hexa-input min-h-[44px] text-sm"
               >
                 <option value="completed">Approve & Complete</option>
                 <option value="reviewing">Under Review / Investigating</option>
@@ -1375,8 +1551,8 @@ function Refunds() {
                   onChange={(e) => setCreditWallet(e.target.checked)}
                 />
                 <div>
-                  <p className="font-bold text-gray-200">Credit User Wallet Balance</p>
-                  <p className="text-[11px] text-[var(--hexa-muted)]">Instantly adds ৳{modalItem.requestedAmount} to the customer's store wallet.</p>
+                  <p className="font-bold text-[var(--hexa-text)]">Credit User Wallet Balance</p>
+                  <p className="text-xs text-[var(--hexa-muted)]">Instantly adds ৳{modalItem.requestedAmount} to the customer's store wallet.</p>
                 </div>
               </label>
             )}
@@ -1385,26 +1561,25 @@ function Refunds() {
               <label className="block font-semibold text-[var(--hexa-text)] mb-1">
                 Admin Note / Explanation (Visible to customer)
               </label>
-              <textarea
+              <textarea aria-label="Admin Note / Explanation (Visible to customer)"
                 rows={2}
                 value={adminNote}
                 onChange={(e) => setAdminNote(e.target.value)}
-                placeholder="e.g. Approved and refunded to wallet, or invalid claim reason"
-                className="hexa-input text-xs"
+                className="hexa-input min-h-[44px] text-sm"
               />
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-[var(--hexa-border)]">
               <button
                 type="button"
-                onClick={() => setModalItem(null)}
+                onClick={() => !actionBusy && setModalItem(null)}
                 className="hexa-btn-secondary"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={processing}
+                disabled={actionBusy || processing}
                 className="hexa-btn"
               >
                 {processing ? 'Processing...' : `Save ${targetStatus}`}
@@ -1418,12 +1593,25 @@ function Refunds() {
 }
 
 function Reviews() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const { notify } = useToast()
-  const load = () => adminGet('/features/reviews').then((response) => setRows(response.data || []))
+  const loadData = () => adminGet('/features/reviews').then((response) => setRows(response.data || []))
+  const load = async () => {
+    setListLoading(true)
+    setListError('')
+    try { await loadData() }
+    catch (error) { setListError(apiErrorMessage(error, 'Unable to load this section')) }
+    finally { setListLoading(false) }
+  }
+
   useEffect(() => { load().catch(() => {}) }, [])
 
-  const updateStatus = async (id, status) => {
+  const updateStatus = guard(async (id, status) => {
+    if (!(await ask(`Set this review to ${status}?`, { title: 'Update review', label: 'Update review', danger: false }))) return
+
     try {
       await adminPatch(`/features/reviews/${id}`, { status })
       notify('Review updated')
@@ -1431,17 +1619,17 @@ function Reviews() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
 
   return (
-    <ListCard title="Reviews & moderation">
+    <ListCard loading={listLoading} error={listError} onRetry={load} title="Reviews & moderation">
       {rows.length ? rows.map((review) => (
         <Row
           key={review._id}
           title={`${review.product?.name || 'Product'} · ${review.rating}/5`}
           sub={`${review.user?.name || 'Customer'} · ${review.comment}`}
           status={review.status}
-          actions={<div className="flex gap-2"><button onClick={() => updateStatus(review._id, 'published')} className="text-xs font-semibold text-emerald-600">Publish</button><button onClick={() => updateStatus(review._id, 'hidden')} className="text-xs font-semibold text-rose-500">Hide</button></div>}
+          actions={<div className="flex gap-2"><button disabled={actionBusy} onClick={() => updateStatus(review._id, 'published')} className="text-xs font-semibold text-emerald-600">Publish</button><button disabled={actionBusy} onClick={() => updateStatus(review._id, 'hidden')} className="text-xs font-semibold text-rose-500">Hide</button></div>}
         />
       )) : <EmptyAdminRow text="No reviews." />}
     </ListCard>
@@ -1449,15 +1637,28 @@ function Reviews() {
 }
 
 function Notifications() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState({ audience: 'all', type: 'info', title: '', message: '', link: '/' })
   const { notify } = useToast()
-  const load = () => adminGet('/features/notifications').then((response) => setRows(response.data || []))
+  const loadData = () => adminGet('/features/notifications').then((response) => setRows(response.data || []))
+  const load = async () => {
+    setListLoading(true)
+    setListError('')
+    try { await loadData() }
+    catch (error) { setListError(apiErrorMessage(error, 'Unable to load this section')) }
+    finally { setListLoading(false) }
+  }
+
   useEffect(() => { load().catch(() => {}) }, [])
 
-  const save = async (event) => {
+  const save = guard(async (event) => {
     event.preventDefault()
+    if (!(await ask(`Publish this notification to the ${form.audience} audience?`, { title: 'Publish notification', label: 'Publish', danger: false }))) return
+
     try {
       await adminPost('/features/notifications', form)
       notify('In-app notification published')
@@ -1467,11 +1668,11 @@ function Notifications() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
 
   return (
     <>
-      <ListCard
+      <ListCard loading={listLoading} error={listError} onRetry={load}
         title="Recent notifications"
         action={
           <button
@@ -1498,20 +1699,20 @@ function Notifications() {
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !actionBusy && setModalOpen(false)}
         title="Publish In-App Notification"
         maxWidth="max-w-md"
       >
-        <form onSubmit={save} className="space-y-4">
+        <form onSubmit={save} className="growth-form space-y-5">
           <Select label="Audience" value={form.audience} set={(audience) => setForm({ ...form, audience })} options={['all', 'user', 'admin']} />
-          <Input label="Title" value={form.title} set={(title) => setForm({ ...form, title })} placeholder="e.g. Weekend Flash Sale" required />
-          <TextArea label="Message" value={form.message} set={(message) => setForm({ ...form, message })} rows={3} placeholder="Notification description or message..." required />
-          <Input label="Target Link / Path" value={form.link} set={(link) => setForm({ ...form, link })} placeholder="/offers or /products/..." />
+          <Input label="Title" value={form.title} set={(title) => setForm({ ...form, title })} required />
+          <TextArea label="Message" value={form.message} set={(message) => setForm({ ...form, message })} rows={3} required />
+          <Input label="Target Link / Path" value={form.link} set={(link) => setForm({ ...form, link })} />
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--hexa-border)]">
-            <button type="button" onClick={() => setModalOpen(false)} className="hexa-btn-secondary text-xs">
+            <button type="button" onClick={() => !actionBusy && setModalOpen(false)} className="hexa-btn-secondary text-xs">
               Cancel
             </button>
-            <button type="submit" className="hexa-btn text-xs !py-2 !px-4">
+            <button type="submit" className="hexa-btn text-xs !py-2 !px-4" disabled={actionBusy}>
               <HugeiconsIcon icon={FloppyDiskIcon} size={15} /> Publish Notification
             </button>
           </div>
@@ -1522,6 +1723,7 @@ function Notifications() {
 }
 
 function RestockAlerts() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
   const [totalAlerts, setTotalAlerts] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -1542,8 +1744,8 @@ function RestockAlerts() {
 
   useEffect(() => { load() }, [])
 
-  const handleNotify = async (item) => {
-    if (!window.confirm(`Broadcast back-in-stock alert to ${item.totalRequests} customer(s) for ${item.productName}?`)) return
+  const handleNotify = guard(async (item) => {
+    if (!(await ask(`Broadcast back-in-stock alert to ${item.totalRequests} customer(s) for ${item.productName}?`, { title: 'Send restock alerts', label: 'Send alerts', danger: false }))) return
     setDispatchingId(`${item.productId}:${item.variantId || 'base'}`)
     try {
       await adminPost(`/features/restock-alerts/${item.productId}/trigger`, { variantId: item.variantId })
@@ -1554,7 +1756,7 @@ function RestockAlerts() {
     } finally {
       setDispatchingId(null)
     }
-  }
+  })
 
   return (
     <>
@@ -1587,7 +1789,7 @@ function RestockAlerts() {
                         {item.variantName}
                       </span>
                     )}
-                    <span className="rounded-md bg-amber-500/15 px-2.5 py-0.5 text-xs font-black text-amber-400">
+                    <span className="rounded-md bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-400">
                       {item.totalRequests} Waiting Request{item.totalRequests > 1 ? 's' : ''}
                     </span>
                   </div>
@@ -1608,7 +1810,7 @@ function RestockAlerts() {
                 </button>
                 <button
                   type="button"
-                  disabled={dispatchingId === `${item.productId}:${item.variantId || 'base'}`}
+                  disabled={actionBusy || dispatchingId === `${item.productId}:${item.variantId || 'base'}`}
                   onClick={() => handleNotify(item)}
                   className="hexa-btn !py-1.5 !px-3 text-xs font-bold"
                 >
@@ -1625,20 +1827,20 @@ function RestockAlerts() {
       {/* Modal to view waiting emails */}
       <Modal
         open={Boolean(selectedItem)}
-        onClose={() => setSelectedItem(null)}
+        onClose={() => !actionBusy && setSelectedItem(null)}
         title={selectedItem ? `Waiting Customers for ${selectedItem.productName}` : 'Subscribers'}
         maxWidth="max-w-md"
       >
         {selectedItem && (
           <div className="space-y-3 text-xs">
             <p className="text-[var(--hexa-muted)]">
-              Showing <strong className="text-gray-100">{selectedItem.requests.length}</strong> customer(s) who signed up for restock alerts:
+              Showing <strong className="text-[var(--hexa-text)]">{selectedItem.requests.length}</strong> customer(s) who signed up for restock alerts:
             </p>
             <div className="max-h-60 overflow-y-auto space-y-1 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-2">
               {selectedItem.requests.map((r, i) => (
                 <div key={i} className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.03]">
-                  <span className="font-mono text-gray-200">{r.email}</span>
-                  <span className="text-[10px] text-gray-400">{new Date(r.createdAt).toLocaleDateString()}</span>
+                  <span className="font-mono text-[var(--hexa-text)]">{r.email}</span>
+                  <span className="text-xs text-[var(--hexa-muted)]">{new Date(r.createdAt).toLocaleDateString()}</span>
                 </div>
               ))}
             </div>
@@ -1655,14 +1857,27 @@ function RestockAlerts() {
 }
 
 function Abandoned() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const [sendingId, setSendingId] = useState(null)
   const { notify } = useToast()
 
-  const load = () => adminGet('/features/abandoned-carts').then((response) => setRows(response.data || []))
+  const loadData = () => adminGet('/features/abandoned-carts').then((response) => setRows(response.data || []))
+  const load = async () => {
+    setListLoading(true)
+    setListError('')
+    try { await loadData() }
+    catch (error) { setListError(apiErrorMessage(error, 'Unable to load this section')) }
+    finally { setListLoading(false) }
+  }
+
   useEffect(() => { load().catch(() => {}) }, [])
 
-  const sendReminder = async (cart) => {
+  const sendReminder = guard(async (cart) => {
+    if (!(await ask('Send a cart recovery reminder to this customer?', { title: 'Send reminder', label: 'Send reminder', danger: false }))) return
+
     setSendingId(cart._id)
     try {
       await adminPost(`/features/abandoned-carts/${cart._id}/recover`)
@@ -1672,10 +1887,10 @@ function Abandoned() {
     } finally {
       setSendingId(null)
     }
-  }
+  })
 
   return (
-    <ListCard title={`Abandoned Carts 24h+ Inactivity (${rows.length})`} action={<button onClick={load} className="hexa-btn-secondary !py-2">Refresh</button>}>
+    <ListCard loading={listLoading} error={listError} onRetry={load} title={`Abandoned Carts 24h+ Inactivity (${rows.length})`} action={<button onClick={load} className="hexa-btn-secondary !py-2">Refresh</button>}>
       {rows.length ? rows.map((cart) => {
         const bundles = (cart.items || []).filter((item) => item.itemType === 'bundle').length
         const products = (cart.items || []).length - bundles
@@ -1688,25 +1903,25 @@ function Abandoned() {
                 <StatusBadge value="abandoned" />
               </div>
               <div className="mt-1 text-xs text-[var(--hexa-muted)] space-y-0.5">
-                <p>Items in Cart: <strong className="text-gray-200">{products} product line(s), {bundles} bundle line(s)</strong></p>
+                <p>Items in Cart: <strong className="text-[var(--hexa-text)]">{products} product line(s), {bundles} bundle line(s)</strong></p>
                 <div className="flex flex-wrap gap-1.5 mt-1">
                   {(cart.items || []).slice(0, 3).map((item, idx) => (
-                    <span key={idx} className="rounded bg-white/[0.05] border border-white/5 px-2 py-0.5 text-[11px] text-gray-300">
+                    <span key={idx} className="rounded bg-white/[0.05] border border-white/5 px-2 py-0.5 text-xs text-[var(--hexa-text)]">
                       {item.product?.name || item.bundle?.name || 'Item'} × {item.quantity}
                     </span>
                   ))}
                   {(cart.items || []).length > 3 && (
-                    <span className="text-[11px] text-gray-400">+{cart.items.length - 3} more</span>
+                    <span className="text-xs text-[var(--hexa-muted)]">+{cart.items.length - 3} more</span>
                   )}
                 </div>
-                <p className="text-[11px] text-gray-400 mt-1">Last active: {new Date(cart.lastActivityAt).toLocaleString()}</p>
+                <p className="text-xs text-[var(--hexa-muted)] mt-1">Last active: {new Date(cart.lastActivityAt).toLocaleString()}</p>
               </div>
             </div>
 
             <div className="shrink-0">
               <button
                 type="button"
-                disabled={sendingId === cart._id}
+                disabled={actionBusy || sendingId === cart._id}
                 onClick={() => sendReminder(cart)}
                 className="hexa-btn !py-1.5 !px-3 text-xs font-bold"
               >
@@ -1737,7 +1952,10 @@ const ROLE_PERMISSIONS = [
 ]
 
 function Roles() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [rows, setRows] = useState([])
+  const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState({
@@ -1749,10 +1967,17 @@ function Roles() {
   const [saving, setSaving] = useState(false)
   const { notify } = useToast()
 
-  const load = () =>
+  const loadData = () =>
     adminGet('/features/roles')
       .then((res) => setRows(res.data || []))
-      .catch((err) => notify(apiErrorMessage(err, 'Failed to load roles'), 'error'))
+
+  const load = async () => {
+    setListLoading(true)
+    setListError('')
+    try { await loadData() }
+    catch (error) { setListError(apiErrorMessage(error, 'Unable to load this section')) }
+    finally { setListLoading(false) }
+  }
 
   useEffect(() => {
     load()
@@ -1807,12 +2032,14 @@ function Roles() {
     setModalOpen(true)
   }
 
-  const save = async (event) => {
+  const save = guard(async (event) => {
     event.preventDefault()
     if (!form.name.trim()) {
       notify('Role name is required', 'error')
       return
     }
+
+    if (editingId && !(await ask('Save changes to this staff role and its permissions?', { title: 'Update role', label: 'Save changes', danger: false }))) return
 
     try {
       setSaving(true)
@@ -1841,14 +2068,14 @@ function Roles() {
     } finally {
       setSaving(false)
     }
-  }
+  })
 
-  const removeRole = async (role) => {
+  const removeRole = guard(async (role) => {
     if (role.system) {
       notify('System default roles cannot be deleted', 'error')
       return
     }
-    if (!window.confirm(`Are you sure you want to delete the role "${role.name}"?`)) return
+    if (!(await ask(`Are you sure you want to delete the role "${role.name}"?`, { title: 'Confirm removal', label: 'Remove', danger: true }))) return
 
     try {
       await adminDelete(`/features/roles/${role._id}`)
@@ -1861,11 +2088,11 @@ function Roles() {
     } catch (err) {
       notify(apiErrorMessage(err), 'error')
     }
-  }
+  })
 
   return (
     <>
-      <ListCard
+      <ListCard loading={listLoading} error={listError} onRetry={load}
         title={`Custom Role Profiles (${rows.length})`}
         action={
           <button
@@ -1888,7 +2115,7 @@ function Roles() {
                   <h3 className="font-bold text-sm text-[var(--hexa-text)]">{role.name}</h3>
                   <StatusBadge value={role.active ? 'active' : 'inactive'} />
                   {role.system && (
-                    <span className="rounded bg-sky-500/10 text-sky-400 border border-sky-500/20 px-1.5 py-0.2 text-[10px] font-bold">
+                    <span className="rounded bg-sky-500/10 text-sky-400 border border-sky-500/20 px-1.5 py-0.2 text-xs font-bold">
                       System
                     </span>
                   )}
@@ -1900,13 +2127,13 @@ function Roles() {
                   {(role.permissions || []).map((perm) => (
                     <span
                       key={perm}
-                      className="px-1.5 py-0.5 rounded text-[10px] bg-purple-500/15 text-purple-300 font-mono"
+                      className="px-1.5 py-0.5 rounded text-xs bg-purple-500/15 text-purple-300 font-mono"
                     >
                       {perm}
                     </span>
                   ))}
                   {(!role.permissions || role.permissions.length === 0) && (
-                    <span className="text-[11px] text-gray-500 italic">No permissions granted</span>
+                    <span className="text-xs text-[var(--hexa-muted)] italic">No permissions granted</span>
                   )}
                 </div>
               </div>
@@ -1940,16 +2167,15 @@ function Roles() {
 
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !actionBusy && setModalOpen(false)}
         title={editingId ? 'Edit Staff Role Profile' : 'Create Custom Staff Role'}
         maxWidth="max-w-2xl"
       >
-        <form onSubmit={save} className="space-y-4">
+        <form onSubmit={save} className="growth-form space-y-5">
           <Input
             label="Role Profile Name"
             value={form.name}
             set={(name) => setForm({ ...form, name })}
-            placeholder="e.g. Catalog Manager, Support Lead, Billing Clerk"
             required
           />
 
@@ -1958,7 +2184,6 @@ function Roles() {
             value={form.description}
             set={(description) => setForm({ ...form, description })}
             rows={2}
-            placeholder="Brief explanation of duties and access level..."
           />
 
           <div>
@@ -1970,15 +2195,15 @@ function Roles() {
                 <button
                   type="button"
                   onClick={selectAll}
-                  className="text-[11px] font-semibold text-purple-400 hover:underline"
+                  className="text-xs font-semibold text-purple-400 hover:underline"
                 >
                   Select All
                 </button>
-                <span className="text-gray-500 text-[11px]">·</span>
+                <span className="text-[var(--hexa-muted)] text-xs">·</span>
                 <button
                   type="button"
                   onClick={clearAll}
-                  className="text-[11px] font-semibold text-gray-400 hover:underline"
+                  className="text-xs font-semibold text-[var(--hexa-muted)] hover:underline"
                 >
                   Clear All
                 </button>
@@ -1994,7 +2219,7 @@ function Roles() {
                     className={`flex items-start gap-2.5 rounded-lg p-2 text-xs cursor-pointer transition border ${
                       checked
                         ? 'border-purple-500/40 bg-purple-500/10 text-white'
-                        : 'border-white/5 bg-white/[0.01] text-gray-400 hover:bg-white/[0.04]'
+                        : 'border-white/5 bg-white/[0.01] text-[var(--hexa-muted)] hover:bg-white/[0.04]'
                     }`}
                   >
                     <input
@@ -2005,7 +2230,7 @@ function Roles() {
                     />
                     <div className="min-w-0">
                       <p className="font-semibold leading-tight">{perm.label}</p>
-                      <p className="text-[10px] text-[var(--hexa-muted)] mt-0.5 font-mono">{perm.id}</p>
+                      <p className="text-xs text-[var(--hexa-muted)] mt-0.5 font-mono">{perm.id}</p>
                     </div>
                   </label>
                 )
@@ -2022,14 +2247,14 @@ function Roles() {
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--hexa-border)]">
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              onClick={() => !actionBusy && setModalOpen(false)}
               className="hexa-btn-secondary text-xs"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={actionBusy || saving}
               className="hexa-btn text-xs !py-2 !px-4"
             >
               <HugeiconsIcon icon={FloppyDiskIcon} size={15} /> {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Create Role'}
@@ -2042,7 +2267,9 @@ function Roles() {
 }
 
 function Settings() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const [data, setData] = useState(null)
+  const [settingsError, setSettingsError] = useState('')
   const [faqModalOpen, setFaqModalOpen] = useState(false)
   const [webhookModalOpen, setWebhookModalOpen] = useState(false)
   const [faqQ, setFaqQ] = useState('')
@@ -2052,14 +2279,17 @@ function Settings() {
   const [webhookEvents, setWebhookEvents] = useState('order.created,order.paid')
   const { notify } = useToast()
 
-  useEffect(() => {
-    adminGet('/features/settings').then((response) => setData(response.data)).catch(() => {})
-  }, [])
+  const loadSettings = () => {
+    setSettingsError('')
+    adminGet('/features/settings').then((response) => setData(response.data)).catch((error) => setSettingsError(apiErrorMessage(error, 'Unable to load settings')))
+  }
+  useEffect(() => { loadSettings() }, [])
+  if (!data) return <ListCard title="Store settings" loading={!settingsError} error={settingsError} onRetry={loadSettings} />
 
-  if (!data) return <div className="hexa-card h-64 animate-pulse" />
-
-  const save = async (event) => {
+  const save = guard(async (event) => {
     if (event) event.preventDefault()
+    if (!(await ask('Apply these settings to the store? This may affect the customer experience.', { title: 'Save store settings', label: 'Save settings', danger: false }))) return
+
     try {
       const response = await adminPut('/features/settings', data)
       setData(response.data)
@@ -2067,7 +2297,7 @@ function Settings() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
 
   const toggle = (key) => setData({
     ...data,
@@ -2114,7 +2344,7 @@ function Settings() {
 
   return (
     <>
-      <form onSubmit={save} className="grid gap-6 xl:grid-cols-2">
+      <form onSubmit={save} className="growth-form grid gap-6 xl:grid-cols-2">
         {/* Maintenance Mode & Emergency Controls */}
         <FormCard title="Store Status & Maintenance Mode">
           <div className="space-y-3">
@@ -2126,8 +2356,8 @@ function Settings() {
                 className="h-4 w-4 rounded text-purple-600 focus:ring-purple-500"
               />
               <div>
-                <p className="font-bold text-gray-200">Emergency Maintenance Mode</p>
-                <p className="text-[11px] text-[var(--hexa-muted)]">When enabled, store checkout and catalog will display the maintenance screen to non-admin visitors.</p>
+                <p className="font-bold text-[var(--hexa-text)]">Emergency Maintenance Mode</p>
+                <p className="text-xs text-[var(--hexa-muted)]">When enabled, store checkout and catalog will display the maintenance screen to non-admin visitors.</p>
               </div>
             </label>
             <TextArea
@@ -2214,8 +2444,8 @@ function Settings() {
               data.faq.map((f, i) => (
                 <div key={i} className="flex items-start justify-between gap-2 p-2.5 rounded-lg border border-white/5 bg-white/[0.02] text-xs">
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-gray-200">{f.question}</p>
-                    <p className="text-gray-400 text-[11px] mt-0.5 line-clamp-2">{f.answer}</p>
+                    <p className="font-bold text-[var(--hexa-text)]">{f.question}</p>
+                    <p className="text-[var(--hexa-muted)] text-xs mt-0.5 line-clamp-2">{f.answer}</p>
                   </div>
                   <button
                     type="button"
@@ -2252,13 +2482,13 @@ function Settings() {
                 <div key={i} className="flex items-start justify-between gap-2 p-2.5 rounded-lg border border-white/5 bg-white/[0.02] text-xs">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <p className="font-bold text-gray-200">{w.name}</p>
-                      <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${w.active ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-500/20 text-gray-400'}`}>
+                      <p className="font-bold text-[var(--hexa-text)]">{w.name}</p>
+                      <span className={`px-1.5 py-0.2 rounded text-xs font-bold ${w.active ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-500/20 text-[var(--hexa-muted)]'}`}>
                         {w.active ? 'Active' : 'Disabled'}
                       </span>
                     </div>
-                    <p className="font-mono text-purple-400 text-[10px] truncate mt-0.5">{w.url}</p>
-                    <p className="text-gray-400 text-[10px] mt-0.5">Events: {(w.events || []).join(', ')}</p>
+                    <p className="font-mono text-purple-400 text-xs truncate mt-0.5">{w.url}</p>
+                    <p className="text-[var(--hexa-muted)] text-xs mt-0.5">Events: {(w.events || []).join(', ')}</p>
                   </div>
                   <button
                     type="button"
@@ -2275,7 +2505,7 @@ function Settings() {
         </FormCard>
 
         <div className="xl:col-span-2">
-          <button type="submit" className="hexa-btn w-full sm:w-auto">
+          <button type="submit" className="hexa-btn w-full sm:w-auto" disabled={actionBusy}>
             <HugeiconsIcon icon={FloppyDiskIcon} size={15} /> Save All Settings
           </button>
         </div>
@@ -2283,23 +2513,21 @@ function Settings() {
 
       <Modal
         open={faqModalOpen}
-        onClose={() => setFaqModalOpen(false)}
+        onClose={() => !actionBusy && setFaqModalOpen(false)}
         title="Add Storefront FAQ"
         maxWidth="max-w-md"
       >
-        <form onSubmit={addFaq} className="space-y-4">
+        <form onSubmit={addFaq} className="growth-form space-y-5">
           <Input
             label="Question"
             value={faqQ}
             set={setFaqQ}
-            placeholder="e.g. How fast is delivery?"
             required
           />
           <TextArea
             label="Answer"
             value={faqA}
             set={setFaqA}
-            placeholder="Detailed answer shown to shoppers..."
             rows={3}
             required
           />
@@ -2311,7 +2539,7 @@ function Settings() {
             >
               Cancel
             </button>
-            <button type="submit" className="hexa-btn text-xs !py-2 !px-4">
+            <button type="submit" className="hexa-btn text-xs !py-2 !px-4" disabled={actionBusy}>
               <HugeiconsIcon icon={PlusSignIcon} size={15} /> Add FAQ
             </button>
           </div>
@@ -2320,30 +2548,27 @@ function Settings() {
 
       <Modal
         open={webhookModalOpen}
-        onClose={() => setWebhookModalOpen(false)}
+        onClose={() => !actionBusy && setWebhookModalOpen(false)}
         title="Register Outgoing Webhook"
         maxWidth="max-w-md"
       >
-        <form onSubmit={addWebhook} className="space-y-4">
+        <form onSubmit={addWebhook} className="growth-form space-y-5">
           <Input
             label="Webhook Name"
             value={webhookName}
             set={setWebhookName}
-            placeholder="e.g. Discord Order Alerts"
             required
           />
           <Input
             label="Endpoint URL"
             value={webhookUrl}
             set={setWebhookUrl}
-            placeholder="https://discord.com/api/webhooks/..."
             required
           />
           <Input
             label="Trigger Events (comma separated)"
             value={webhookEvents}
             set={setWebhookEvents}
-            placeholder="order.created, order.paid"
             required
           />
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--hexa-border)]">
@@ -2354,7 +2579,7 @@ function Settings() {
             >
               Cancel
             </button>
-            <button type="submit" className="hexa-btn text-xs !py-2 !px-4">
+            <button type="submit" className="hexa-btn text-xs !py-2 !px-4" disabled={actionBusy}>
               <HugeiconsIcon icon={PlusSignIcon} size={15} /> Add Webhook
             </button>
           </div>
@@ -2365,10 +2590,11 @@ function Settings() {
 }
 
 function Backup() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const { notify } = useToast()
   const [restoring, setRestoring] = useState(false)
 
-  const download = async () => {
+  const download = guard(async () => {
     try {
       const data = await adminGet('/features/backup/export')
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -2382,13 +2608,13 @@ function Backup() {
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
     }
-  }
+  })
 
-  const restore = async (event) => {
+  const restore = guard(async (event) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    if (!window.confirm('Restore catalog/configuration from this HEXA backup? Existing matching records will be updated.')) return
+    if (!(await ask('Restore catalog/configuration from this HEXA backup? Existing matching records will be updated.', { title: 'Restore backup', label: 'Restore backup', danger: true }))) return
     try {
       setRestoring(true)
       const parsed = JSON.parse(await file.text())
@@ -2399,7 +2625,7 @@ function Backup() {
     } finally {
       setRestoring(false)
     }
-  }
+  })
 
   return (
     <div className="grid max-w-4xl gap-6 md:grid-cols-2">
@@ -2407,20 +2633,21 @@ function Backup() {
         <HugeiconsIcon icon={CloudDownloadIcon} size={36} className="text-purple-600" />
         <h2 className="mt-5 text-2xl font-bold">Safe JSON backup/export</h2>
         <p className="mt-3 text-sm leading-6 text-[var(--hexa-muted)]">Exports catalog and configuration without passwords, refresh tokens, orders or protected delivery credentials.</p>
-        <button onClick={download} className="hexa-btn mt-6"><HugeiconsIcon icon={CloudDownloadIcon} size={15} />Export sanitized backup</button>
+        <button disabled={actionBusy} onClick={download} className="hexa-btn mt-6"><HugeiconsIcon icon={CloudDownloadIcon} size={15} />Export sanitized backup</button>
       </div>
       <div className="hexa-card p-8">
         <HugeiconsIcon icon={RefreshIcon} size={36} className="text-purple-600" />
         <h2 className="mt-5 text-2xl font-bold">Restore catalog/configuration</h2>
         <p className="mt-3 text-sm leading-6 text-[var(--hexa-muted)]">Restore a compatible HEXA sanitized backup. Keep database-native backups for complete disaster recovery.</p>
-        <label className="hexa-btn-secondary mt-6 inline-flex cursor-pointer"><HugeiconsIcon icon={RefreshIcon} size={15} />{restoring ? 'Restoring…' : 'Choose backup JSON'}<input disabled={restoring} type="file" accept="application/json,.json" className="hidden" onChange={restore} /></label>
+        <label className="hexa-btn-secondary mt-6 inline-flex cursor-pointer"><HugeiconsIcon icon={RefreshIcon} size={15} />{restoring ? 'Restoring…' : 'Choose backup JSON'}<input disabled={actionBusy || restoring} type="file" accept="application/json,.json" className="sr-only" onChange={restore} /></label>
       </div>
     </div>
   )
 }
 
 function TargetEditor({
-  title = 'Targeted Items (leave unselected to apply to all products)',
+  title = 'Targeted items',
+  emptyMeansAll = true,
   products = [],
   categories = [],
   bundles = [],
@@ -2520,18 +2747,18 @@ function TargetEditor({
           <div className="flex items-center gap-2">
             <h4 className="font-bold text-xs uppercase tracking-wider text-[var(--hexa-text)]">{title}</h4>
             {totalSelected === 0 ? (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Storewide
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> {emptyMeansAll ? 'Storewide' : 'No targets'}
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-500/15 text-purple-300 border border-purple-500/30">
                 {totalSelected} Target{totalSelected > 1 ? 's' : ''} Selected
               </span>
             )}
           </div>
-          <p className="text-[11px] text-[var(--hexa-muted)] mt-0.5">
+          <p className="text-xs text-[var(--hexa-muted)] mt-0.5">
             {totalSelected === 0
-              ? 'Unselected means this discount or campaign applies to ALL products automatically.'
+              ? (emptyMeansAll ? 'No selection applies to all items.' : 'Select items for this targeted campaign.')
               : 'Applies exclusively to the selected items and categories below.'}
           </p>
         </div>
@@ -2540,7 +2767,7 @@ function TargetEditor({
           <button
             type="button"
             onClick={clearAll}
-            className="text-[11px] font-semibold text-rose-400 hover:text-rose-300 underline self-start sm:self-center transition"
+            className="text-xs font-semibold text-rose-400 hover:text-rose-300 underline self-start sm:self-center transition"
           >
             Clear all targets
           </button>
@@ -2548,22 +2775,22 @@ function TargetEditor({
       </div>
 
       {/* Modern Segmented Tab Buttons */}
-      <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--hexa-surface)] border border-[var(--hexa-border)]">
+      <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-[var(--hexa-surface)] border border-[var(--hexa-border)]">
         <button
           type="button"
-          onClick={() => { setActiveTab('products'); setSearch(''); }}
+          aria-pressed={activeTab === 'products'} onClick={() => { setActiveTab('products'); setSearch(''); }}
           className={`flex-1 flex items-center justify-center gap-2 py-1.5 px-3 rounded-lg text-xs font-semibold transition ${
             activeTab === 'products'
               ? 'bg-purple-600 text-white shadow-sm'
-              : 'text-[var(--hexa-muted)] hover:text-gray-200 hover:bg-white/[0.04]'
+              : 'text-[var(--hexa-muted)] hover:text-[var(--hexa-text)] hover:bg-white/[0.04]'
           }`}
         >
           <HugeiconsIcon icon={ShoppingBag01Icon} size={14} />
           <span>Products</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+          <span className={`px-1.5 py-0.2 rounded-full text-xs font-bold ${
             activeTab === 'products'
               ? 'bg-white/20 text-white'
-              : (productIds?.length || 0) > 0 ? 'bg-purple-500/20 text-purple-300' : 'bg-white/5 text-gray-400'
+              : (productIds?.length || 0) > 0 ? 'bg-purple-500/20 text-purple-300' : 'bg-white/5 text-[var(--hexa-muted)]'
           }`}>
             {(productIds?.length || 0) > 0 ? productIds.length : (products?.length || 0)}
           </span>
@@ -2571,19 +2798,19 @@ function TargetEditor({
 
         <button
           type="button"
-          onClick={() => { setActiveTab('categories'); setSearch(''); }}
+          aria-pressed={activeTab === 'categories'} onClick={() => { setActiveTab('categories'); setSearch(''); }}
           className={`flex-1 flex items-center justify-center gap-2 py-1.5 px-3 rounded-lg text-xs font-semibold transition ${
             activeTab === 'categories'
               ? 'bg-purple-600 text-white shadow-sm'
-              : 'text-[var(--hexa-muted)] hover:text-gray-200 hover:bg-white/[0.04]'
+              : 'text-[var(--hexa-muted)] hover:text-[var(--hexa-text)] hover:bg-white/[0.04]'
           }`}
         >
           <HugeiconsIcon icon={Ticket01Icon} size={14} />
           <span>Categories</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+          <span className={`px-1.5 py-0.2 rounded-full text-xs font-bold ${
             activeTab === 'categories'
               ? 'bg-white/20 text-white'
-              : (categoryIds?.length || 0) > 0 ? 'bg-sky-500/20 text-sky-300' : 'bg-white/5 text-gray-400'
+              : (categoryIds?.length || 0) > 0 ? 'bg-sky-500/20 text-sky-300' : 'bg-white/5 text-[var(--hexa-muted)]'
           }`}>
             {(categoryIds?.length || 0) > 0 ? categoryIds.length : (categories?.length || 0)}
           </span>
@@ -2591,19 +2818,19 @@ function TargetEditor({
 
         <button
           type="button"
-          onClick={() => { setActiveTab('bundles'); setSearch(''); }}
+          aria-pressed={activeTab === 'bundles'} onClick={() => { setActiveTab('bundles'); setSearch(''); }}
           className={`flex-1 flex items-center justify-center gap-2 py-1.5 px-3 rounded-lg text-xs font-semibold transition ${
             activeTab === 'bundles'
               ? 'bg-purple-600 text-white shadow-sm'
-              : 'text-[var(--hexa-muted)] hover:text-gray-200 hover:bg-white/[0.04]'
+              : 'text-[var(--hexa-muted)] hover:text-[var(--hexa-text)] hover:bg-white/[0.04]'
           }`}
         >
           <HugeiconsIcon icon={GiftIcon} size={14} />
           <span>Bundles</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+          <span className={`px-1.5 py-0.2 rounded-full text-xs font-bold ${
             activeTab === 'bundles'
               ? 'bg-white/20 text-white'
-              : (bundleIds?.length || 0) > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/5 text-gray-400'
+              : (bundleIds?.length || 0) > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/5 text-[var(--hexa-muted)]'
           }`}>
             {(bundleIds?.length || 0) > 0 ? bundleIds.length : (bundles?.length || 0)}
           </span>
@@ -2613,19 +2840,19 @@ function TargetEditor({
       {/* Search Input & Quick Selection Toolbar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
         <div className="relative flex-1">
-          <HugeiconsIcon icon={Search01Icon} size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+          <HugeiconsIcon icon={Search01Icon} size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--hexa-muted)] pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={`Filter ${activeConfig.label.toLowerCase()} by name...`}
+            placeholder={`Search ${activeConfig.label.toLowerCase()}`} aria-label={`Search ${activeConfig.label.toLowerCase()}`}
             className="hexa-input !py-1.5 !pl-8 text-xs w-full"
           />
           {search && (
             <button
               type="button"
-              onClick={() => setSearch('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-gray-400 hover:text-white"
+              onClick={() => setSearch('')} aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--hexa-muted)] hover:text-white"
             >
               <HugeiconsIcon icon={Cancel01Icon} size={13} />
             </button>
@@ -2637,16 +2864,16 @@ function TargetEditor({
             type="button"
             onClick={selectAllFiltered}
             disabled={!filteredItems.length}
-            className="text-[11px] font-semibold text-purple-400 hover:text-purple-300 disabled:opacity-30 disabled:pointer-events-none"
+            className="text-xs font-semibold text-purple-400 hover:text-purple-300 disabled:opacity-30 disabled:pointer-events-none"
           >
             Select All
           </button>
-          <span className="text-gray-600 text-[10px]">·</span>
+          <span className="text-gray-600 text-xs">·</span>
           <button
             type="button"
             onClick={deselectAllActive}
             disabled={!activeConfig.selectedList.length}
-            className="text-[11px] font-semibold text-gray-400 hover:text-gray-300 disabled:opacity-30 disabled:pointer-events-none"
+            className="text-xs font-semibold text-[var(--hexa-muted)] hover:text-[var(--hexa-text)] disabled:opacity-30 disabled:pointer-events-none"
           >
             Clear
           </button>
@@ -2664,7 +2891,7 @@ function TargetEditor({
                 className={`flex items-start gap-2.5 rounded-xl p-2.5 text-xs cursor-pointer transition border select-none ${
                   isSelected
                     ? 'border-purple-500/60 bg-purple-500/15 text-white shadow-sm ring-1 ring-purple-500/30'
-                    : 'border-white/5 bg-white/[0.015] text-gray-300 hover:bg-white/[0.05] hover:border-white/10'
+                    : 'border-white/5 bg-white/[0.015] text-[var(--hexa-text)] hover:bg-white/[0.05] hover:border-white/10'
                 }`}
               >
                 <input
@@ -2676,13 +2903,13 @@ function TargetEditor({
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-xs leading-snug line-clamp-2">{item.name}</p>
                   {item.price !== undefined && (
-                    <p className="text-[10px] text-gray-400 mt-0.5 font-mono">৳{item.price}</p>
+                    <p className="text-xs text-[var(--hexa-muted)] mt-0.5 font-mono">৳{item.price}</p>
                   )}
                   {item.slug && activeTab === 'categories' && (
-                    <p className="text-[10px] text-sky-400/80 mt-0.5 font-mono">/{item.slug}</p>
+                    <p className="text-xs text-sky-400/80 mt-0.5 font-mono">/{item.slug}</p>
                   )}
                   {item.status && activeTab === 'products' && item.status !== 'active' && (
-                    <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 mt-0.5 inline-block">
+                    <span className="text-xs uppercase px-1 py-0.2 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 mt-0.5 inline-block">
                       {item.status}
                     </span>
                   )}
@@ -2704,23 +2931,23 @@ function TargetEditor({
       {/* Selected Items Quick Removal Drawer */}
       {totalSelected > 0 && (
         <div className="pt-2.5 border-t border-[var(--hexa-border)] space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-[var(--hexa-muted)]">
-            <span className="font-bold uppercase tracking-wider text-[10px]">Active Targets ({totalSelected})</span>
-            <span className="text-[10px]">Click &times; to remove</span>
+          <div className="flex items-center justify-between text-xs text-[var(--hexa-muted)]">
+            <span className="font-bold uppercase tracking-wider text-xs">Active Targets ({totalSelected})</span>
+            <span className="text-xs">Click &times; to remove</span>
           </div>
           <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto custom-scrollbar p-1">
             {selectedProducts.map((p) => (
               <span
                 key={p._id}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] bg-purple-500/15 border border-purple-500/30 text-purple-200"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs bg-purple-500/15 border border-purple-500/30 text-purple-200"
               >
-                <span className="font-mono text-[9px] text-purple-400 font-bold uppercase">P</span>
+                <span className="font-mono text-xs text-purple-400 font-bold uppercase">P</span>
                 <span className="max-w-[140px] truncate">{p.name}</span>
                 <button
                   type="button"
                   onClick={() => setProductIds(productIds.filter((id) => id !== p._id))}
                   className="ml-0.5 hover:text-white text-purple-300 font-bold"
-                  title="Remove"
+                  title="Remove" aria-label="Remove selected target"
                 >
                   &times;
                 </button>
@@ -2729,15 +2956,15 @@ function TargetEditor({
             {selectedCategories.map((c) => (
               <span
                 key={c._id}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] bg-sky-500/15 border border-sky-500/30 text-sky-200"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs bg-sky-500/15 border border-sky-500/30 text-sky-200"
               >
-                <span className="font-mono text-[9px] text-sky-400 font-bold uppercase">C</span>
+                <span className="font-mono text-xs text-sky-400 font-bold uppercase">C</span>
                 <span className="max-w-[140px] truncate">{c.name}</span>
                 <button
                   type="button"
                   onClick={() => setCategoryIds(categoryIds.filter((id) => id !== c._id))}
                   className="ml-0.5 hover:text-white text-sky-300 font-bold"
-                  title="Remove"
+                  title="Remove" aria-label="Remove selected target"
                 >
                   &times;
                 </button>
@@ -2746,15 +2973,15 @@ function TargetEditor({
             {selectedBundles.map((b) => (
               <span
                 key={b._id}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] bg-emerald-500/15 border border-emerald-500/30 text-emerald-200"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs bg-emerald-500/15 border border-emerald-500/30 text-emerald-200"
               >
-                <span className="font-mono text-[9px] text-emerald-400 font-bold uppercase">B</span>
+                <span className="font-mono text-xs text-emerald-400 font-bold uppercase">B</span>
                 <span className="max-w-[140px] truncate">{b.name}</span>
                 <button
                   type="button"
                   onClick={() => setBundleIds(bundleIds.filter((id) => id !== b._id))}
                   className="ml-0.5 hover:text-white text-emerald-300 font-bold"
-                  title="Remove"
+                  title="Remove" aria-label="Remove selected target"
                 >
                   &times;
                 </button>
@@ -2768,6 +2995,7 @@ function TargetEditor({
 }
 
 function AffiliatePayouts() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const { notify } = useToast()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({})
@@ -2809,7 +3037,7 @@ function AffiliatePayouts() {
     setAdminNote(item.adminNote || '')
   }
 
-  const submitProcess = async (e) => {
+  const submitProcess = guard(async (e) => {
     e.preventDefault()
     if (!modalItem) return
     setSaving(true)
@@ -2827,7 +3055,7 @@ function AffiliatePayouts() {
     } finally {
       setSaving(false)
     }
-  }
+  })
 
   return (
     <div className="space-y-6">
@@ -2838,7 +3066,7 @@ function AffiliatePayouts() {
         </div>
         <div className="flex items-center gap-2">
           <select
-            value={filter}
+            aria-label="Payout status" value={filter}
             onChange={(e) => setFilter(e.target.value)}
             className="hexa-input !py-1.5 text-xs font-semibold"
           >
@@ -2864,7 +3092,7 @@ function AffiliatePayouts() {
             <div key={r._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 hover:bg-[var(--hexa-surface)]/50">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-black text-[var(--hexa-text)]">৳{r.amount}</span>
+                  <span className="text-base font-semibold text-[var(--hexa-text)]">৳{r.amount}</span>
                   <span className="rounded-md bg-purple-500/10 px-2.5 py-0.5 text-xs font-bold text-purple-400 uppercase">
                     {r.paymentMethod} · {r.accountNumber} ({r.accountType})
                   </span>
@@ -2907,12 +3135,12 @@ function AffiliatePayouts() {
 
       <Modal
         open={Boolean(modalItem)}
-        onClose={() => setModalItem(null)}
+        onClose={() => !actionBusy && setModalItem(null)}
         title="Process Affiliate Payout"
         maxWidth="max-w-md"
       >
         {modalItem && (
-          <form onSubmit={submitProcess} className="space-y-4">
+          <form onSubmit={submitProcess} className="growth-form space-y-5">
             <div className="rounded-xl border border-purple-500/20 bg-purple-500/[0.04] p-3 text-xs space-y-1">
               <p className="text-[var(--hexa-muted)]">User: <strong className="text-[var(--hexa-text)]">{modalItem.user?.name}</strong> ({modalItem.user?.email})</p>
               <p className="text-[var(--hexa-muted)]">Amount: <strong className="text-purple-400 font-bold">৳{modalItem.amount}</strong></p>
@@ -2921,10 +3149,10 @@ function AffiliatePayouts() {
 
             <div>
               <label className="block text-xs font-semibold text-[var(--hexa-text)] mb-1">Update Status</label>
-              <select
+              <select aria-label="Update Status"
                 value={modalStatus}
                 onChange={(e) => setModalStatus(e.target.value)}
-                className="hexa-input text-xs"
+                className="hexa-input min-h-[44px] text-sm"
               >
                 <option value="approved">Approved & Sent (Final)</option>
                 <option value="processing">Processing (In Transfer)</option>
@@ -2934,28 +3162,26 @@ function AffiliatePayouts() {
 
             <div>
               <label className="block text-xs font-semibold text-[var(--hexa-text)] mb-1">Transaction Reference / TrxID</label>
-              <input
+              <input aria-label="Transaction Reference / TrxID"
                 value={transactionRef}
                 onChange={(e) => setTransactionRef(e.target.value)}
-                placeholder="e.g. bKash TrxID BL7890XYZ or Bank Ref"
-                className="hexa-input text-xs"
+                className="hexa-input min-h-[44px] text-sm"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-[var(--hexa-text)] mb-1">Admin Note / Reason (Visible to user if rejected)</label>
-              <textarea
+              <textarea aria-label="Admin Note / Reason (Visible to user if rejected)"
                 rows={2}
                 value={adminNote}
                 onChange={(e) => setAdminNote(e.target.value)}
-                placeholder="e.g. Sent via bKash Personal 017XXXXX or Invalid account number"
-                className="hexa-input text-xs"
+                className="hexa-input min-h-[44px] text-sm"
               />
             </div>
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={actionBusy || saving}
               className="hexa-btn !w-full !mt-2 text-xs font-bold"
             >
               {saving ? 'Updating...' : 'Save & Update Payout'}
@@ -2968,6 +3194,7 @@ function AffiliatePayouts() {
 }
 
 function FraudBlacklist() {
+  const { ask, guard, actionBusy } = useFeatureActions()
   const { notify } = useToast()
   const [rows, setRows] = useState([])
   const [meta, setMeta] = useState({})
@@ -3002,7 +3229,7 @@ function FraudBlacklist() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typeFilter])
 
-  const handleCreate = async (e) => {
+  const handleCreate = guard(async (e) => {
     e.preventDefault()
     if (!form.value) return notify('Please enter a target value', 'error')
     setSubmitting(true)
@@ -3017,9 +3244,11 @@ function FraudBlacklist() {
     } finally {
       setSubmitting(false)
     }
-  }
+  })
 
-  const handleToggle = async (id) => {
+  const handleToggle = guard(async (id) => {
+    if (!(await ask('Change the active status of this security restriction?', { title: 'Update restriction', label: 'Update status', danger: false }))) return
+
     try {
       await adminPatch(`/features/fraud-blocks/${id}/toggle`)
       notify('Blacklist restriction toggled')
@@ -3027,10 +3256,10 @@ function FraudBlacklist() {
     } catch (err) {
       notify(apiErrorMessage(err), 'error')
     }
-  }
+  })
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Remove this security restriction?')) return
+  const handleDelete = guard(async (id) => {
+    if (!(await ask('Remove this security restriction?', { title: 'Confirm removal', label: 'Remove', danger: true }))) return
     try {
       await adminDelete(`/features/fraud-blocks/${id}`)
       notify('Security blacklist removed')
@@ -3038,7 +3267,7 @@ function FraudBlacklist() {
     } catch (err) {
       notify(apiErrorMessage(err), 'error')
     }
-  }
+  })
 
   return (
     <div className="space-y-6">
@@ -3052,7 +3281,7 @@ function FraudBlacklist() {
           onClick={() => setShowAddModal(true)}
           className="hexa-btn flex items-center gap-2 !py-2 text-xs font-bold"
         >
-          <HugeiconsIcon icon={PlusSignIcon} size={15} /> + Add Blacklist Rule
+          <HugeiconsIcon icon={PlusSignIcon} size={15} /> Add blacklist rule
         </button>
       </div>
 
@@ -3067,14 +3296,14 @@ function FraudBlacklist() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search IP, phone, email or reason..."
-            className="hexa-input text-xs"
+            placeholder="Search restrictions" aria-label="Search restrictions"
+            className="hexa-input min-h-[44px] text-sm"
           />
-          <button type="submit" className="hexa-btn-secondary !py-2 text-xs">Search</button>
+          <button type="submit" className="hexa-btn-secondary !py-2 text-xs" disabled={actionBusy}>Search</button>
         </form>
 
         <select
-          value={typeFilter}
+          aria-label="Restriction type" value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value)}
           className="hexa-input !py-2 text-xs font-semibold sm:w-48"
         >
@@ -3100,17 +3329,17 @@ function FraudBlacklist() {
                     {r.type}
                   </span>
                   <span className="font-mono font-bold text-sm text-[var(--hexa-text)]">{r.value}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${r.isActive ? 'bg-rose-500/15 text-rose-400' : 'bg-gray-500/20 text-gray-400'}`}>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-bold uppercase ${r.isActive ? 'bg-rose-500/15 text-rose-400' : 'bg-gray-500/20 text-[var(--hexa-muted)]'}`}>
                     {r.isActive ? 'Active Block' : 'Disabled'}
                   </span>
                   {r.blockedCount > 0 && (
-                    <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-400">
+                    <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-400">
                       Blocked {r.blockedCount} attempts
                     </span>
                   )}
                 </div>
                 <p className="mt-1 text-xs text-[var(--hexa-muted)]">Reason: <span className="text-[var(--hexa-text)]">{r.reason || 'Fraud prevention'}</span></p>
-                <div className="mt-1 text-[11px] text-[var(--hexa-muted)] flex gap-4">
+                <div className="mt-1 text-xs text-[var(--hexa-muted)] flex gap-4">
                   <span>Added on {new Date(r.createdAt).toLocaleString()}</span>
                   {r.expiresAt && <span>Expires: {new Date(r.expiresAt).toLocaleDateString()}</span>}
                 </div>
@@ -3119,14 +3348,14 @@ function FraudBlacklist() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleToggle(r._id)}
+                  disabled={actionBusy} onClick={() => handleToggle(r._id)}
                   className="hexa-btn-secondary !py-1 !px-2.5 text-xs font-semibold"
                 >
                   {r.isActive ? 'Disable' : 'Enable'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDelete(r._id)}
+                  disabled={actionBusy} onClick={() => handleDelete(r._id)}
                   className="rounded-lg p-2 text-rose-400 hover:bg-rose-500/10 transition"
                   title="Delete rule"
                 >
@@ -3149,17 +3378,17 @@ function FraudBlacklist() {
 
       <Modal
         open={showAddModal}
-        onClose={() => setShowAddModal(false)}
+        onClose={() => !actionBusy && setShowAddModal(false)}
         title="Add Security Blacklist Rule"
         maxWidth="max-w-md"
       >
-        <form onSubmit={handleCreate} className="space-y-4">
+        <form onSubmit={handleCreate} className="growth-form space-y-5">
           <div>
             <label className="block text-xs font-semibold text-[var(--hexa-text)] mb-1">Blacklist Target Type</label>
-            <select
+            <select aria-label="Blacklist Target Type"
               value={form.type}
               onChange={(e) => setForm({ ...form, type: e.target.value })}
-              className="hexa-input text-xs"
+              className="hexa-input min-h-[44px] text-sm"
             >
               <option value="ip">IP Address (e.g. 103.204.x.x)</option>
               <option value="phone">Phone Number (e.g. 01712345678)</option>
@@ -3170,39 +3399,38 @@ function FraudBlacklist() {
 
           <div>
             <label className="block text-xs font-semibold text-[var(--hexa-text)] mb-1">Target Value</label>
-            <input
+            <input aria-label="Target Value"
               required
               value={form.value}
               onChange={(e) => setForm({ ...form, value: e.target.value })}
-              placeholder={form.type === 'ip' ? 'e.g. 192.168.1.1' : form.type === 'phone' ? 'e.g. 01712345678' : 'e.g. user@example.com'}
-              className="hexa-input text-xs"
+              
+              className="hexa-input min-h-[44px] text-sm"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-[var(--hexa-text)] mb-1">Reason / Suspicious Activity Details</label>
-            <input
+            <input aria-label="Reason / Suspicious Activity Details"
               required
               value={form.reason}
               onChange={(e) => setForm({ ...form, reason: e.target.value })}
-              placeholder="e.g. Repeated fake transaction IDs or bot spam"
-              className="hexa-input text-xs"
+              className="hexa-input min-h-[44px] text-sm"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-[var(--hexa-text)] mb-1">Expiration (Optional - leave empty for permanent)</label>
-            <input
+            <input aria-label="Expiration (Optional - leave empty for permanent)"
               type="datetime-local"
               value={form.expiresAt}
               onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
-              className="hexa-input text-xs"
+              className="hexa-input min-h-[44px] text-sm"
             />
           </div>
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={actionBusy || submitting}
             className="hexa-btn !w-full !mt-2 text-xs font-bold"
           >
             {submitting ? 'Adding...' : 'Add to Security Blacklist'}
@@ -3213,61 +3441,50 @@ function FraudBlacklist() {
   )
 }
 
-function CrudActions({ onEdit, onDelete }) {
-  return (
-    <div className="flex gap-1">
-      <button onClick={onEdit} className="rounded-lg p-2 text-purple-600 transition hover:bg-purple-500/[0.08]" title="Edit"><HugeiconsIcon icon={Edit02Icon} size={16} /></button>
-      <button onClick={onDelete} className="rounded-lg p-2 text-rose-500 transition hover:bg-rose-500/[0.08]" title="Delete"><HugeiconsIcon icon={Delete02Icon} size={16} /></button>
-    </div>
-  )
+function CrudActions({ onEdit, onDelete, disabled = false }) {
+  return <div className="flex flex-wrap gap-2">
+    <button type="button" disabled={disabled} onClick={onEdit} className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[var(--hexa-border)] px-3 text-sm font-medium text-[var(--hexa-text)] transition hover:border-purple-500/40 hover:bg-purple-500/10" title="Edit"><HugeiconsIcon icon={Edit02Icon} size={16} className="text-purple-400"/>Edit</button>
+    <button type="button" disabled={disabled} onClick={onDelete} className="inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-sm font-medium text-rose-400 transition hover:bg-rose-500/10" title="Delete"><HugeiconsIcon icon={Delete02Icon} size={16}/>Delete</button>
+  </div>
 }
 
 function Two({ children, wideForm = false }) {
-  return <div className={`grid gap-6 ${wideForm ? 'xl:grid-cols-[560px_1fr]' : 'xl:grid-cols-[420px_1fr]'}`}>{children}</div>
+  return <div className={`grid min-w-0 gap-5 ${wideForm ? '2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : '2xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]'}`}>{children}</div>
 }
 
 function FormCard({ title, children, action }) {
-  return (
-    <section className="hexa-card h-fit p-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="font-semibold">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
+  return <section className="min-w-0 self-start rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-5 sm:p-6">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hexa-border)] pb-4"><h3 className="text-base font-semibold tracking-tight">{title}</h3>{action}</div>{children}
+  </section>
 }
 
-function ListCard({ title, children, action }) {
-  return (
-    <section className="hexa-card overflow-hidden">
-      <div className="flex items-center justify-between border-b border-[var(--hexa-border)] p-5"><h2 className="font-semibold">{title}</h2>{action}</div>
-      <div className="divide-y divide-[var(--hexa-border)]">{children}</div>
-    </section>
-  )
+function ListCard({ title, children, action, loading = false, error = '', onRetry, search }) {
+  return <section aria-busy={loading} className="min-w-0 overflow-hidden rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hexa-border)] px-5 py-4 sm:px-6"><h3 className="text-base font-semibold tracking-tight">{title}</h3>{action}</div>
+    {search && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hexa-border)] px-5 py-3 sm:px-6"><div className="relative w-full sm:max-w-xs"><HugeiconsIcon icon={Search01Icon} size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--hexa-muted)]"/><input aria-label={search.label} className="hexa-input !pl-9" placeholder={search.label} value={search.value} onChange={(e) => search.set(e.target.value)}/></div><span role="status" className="text-xs text-[var(--hexa-muted)]">{search.count} of {search.total} loaded records</span>{search.value && <button type="button" onClick={() => search.set('')} className="hexa-btn-secondary">Clear</button>}</div>}
+    <div className="divide-y divide-[var(--hexa-border)]">
+      {loading ? <EmptyAdminRow text="Loading records…"/> : error ? <div role="alert" className="space-y-3 p-8 text-center"><HugeiconsIcon icon={Alert02Icon} size={28} className="mx-auto text-rose-400"/><p className="text-sm text-[var(--hexa-muted)]">{error}</p>{onRetry && <button type="button" onClick={onRetry} className="hexa-btn-secondary">Try again</button>}</div> : children}
+    </div>
+  </section>
 }
 
 function Row({ title, sub, status, actions }) {
-  return (
-    <div className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold">{title}</p>
-        <p className="mt-1 line-clamp-2 text-xs text-[var(--hexa-muted)]">{sub}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-3">{status && <StatusBadge value={status} />}{actions}</div>
-    </div>
-  )
+  return <div className="flex min-w-0 flex-col gap-4 px-5 py-5 transition-colors hover:bg-[var(--hexa-surface)] sm:px-6 lg:flex-row lg:items-start lg:justify-between">
+    <div className="flex min-w-0 flex-1 items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--hexa-border)] bg-purple-500/5 text-purple-400"><HugeiconsIcon icon={PackageIcon} size={18}/></span><div className="min-w-0 flex-1"><div className="break-words text-sm font-semibold leading-relaxed text-[var(--hexa-text)]">{title}</div>{sub && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--hexa-muted)]">{sub}</p>}</div></div>
+    <div className="flex shrink-0 flex-wrap items-center gap-3">{status && <StatusBadge value={status} />}{actions}</div>
+  </div>
 }
 
 function EmptyAdminRow({ text }) {
-  return <p className="p-6 text-center text-sm text-[var(--hexa-muted)]">{text}</p>
+  if (/^Loading/i.test(text)) return <div role="status" aria-label={text} className="space-y-3 p-5">{[0,1,2].map((i) => <div key={i} className="flex items-center gap-3 rounded-xl border border-[var(--hexa-border)] p-4 motion-safe:animate-pulse" aria-hidden="true"><div className="h-10 w-10 rounded-xl bg-[var(--hexa-surface)]"/><div className="flex-1 space-y-2"><div className="h-3 w-1/3 rounded bg-[var(--hexa-surface)]"/><div className="h-3 w-2/3 rounded bg-[var(--hexa-surface)]"/></div></div>)}<span className="sr-only">{text}</span></div>
+  return <div role="status" className="flex flex-col items-center gap-3 px-5 py-12 text-center"><span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] text-[var(--hexa-muted)]"><HugeiconsIcon icon={PackageIcon} size={26}/></span><p className="text-sm font-semibold">Nothing to display</p><p className="max-w-sm text-sm leading-relaxed text-[var(--hexa-muted)]">{text}</p></div>
 }
 
 function Input({ label, type = 'text', value, set, required = false, disabled = false }) {
   return (
     <label className="block">
       <span className="hexa-label">{label}</span>
-      <input required={required} disabled={disabled} type={type} className="hexa-input disabled:cursor-not-allowed disabled:opacity-50" value={value ?? ''} onChange={(event) => set(event.target.value)} />
+      <input required={required} disabled={disabled} type={type} className="hexa-input min-h-[44px] text-sm disabled:cursor-not-allowed disabled:opacity-50" step={type === 'number' ? 'any' : undefined} value={value ?? ''} onChange={(event) => set(event.target.value)} />
     </label>
   )
 }
@@ -3276,7 +3493,7 @@ function TextArea({ label, value, set, rows = 4, required = false }) {
   return (
     <label className="block">
       <span className="hexa-label">{label}</span>
-      <textarea required={required} rows={rows} className="hexa-input" value={value ?? ''} onChange={(event) => set(event.target.value)} />
+      <textarea required={required} rows={rows} className="hexa-input min-h-[44px] text-sm" value={value ?? ''} onChange={(event) => set(event.target.value)} />
     </label>
   )
 }
@@ -3285,7 +3502,7 @@ function Select({ label, value, set, options }) {
   return (
     <label className="block">
       <span className="hexa-label">{label}</span>
-      <select className="hexa-input" value={value} onChange={(event) => set(event.target.value)}>
+      <select className="hexa-input min-h-[44px] text-sm" value={value} onChange={(event) => set(event.target.value)}>
         {options.map((option) => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}
       </select>
     </label>

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   CheckmarkCircle01Icon,
@@ -85,9 +86,9 @@ function getInitialDeliveryForItem(item, existingDelivery, order) {
       expiryDate = d.expiryDate || d.expiresAt || ''
       downloadUrl = d.url || d.loginUrl || d.link || ''
       instructions = d.instructions || d.notes || d.note || ''
-    } else if (d.giftCardCode || d.voucherCode) {
+    } else if (d.giftCardCode || d.voucherCode || (item.productType === 'gift_card' && d.code)) {
       credType = 'giftcard'
-      licenseKey = d.giftCardCode || d.voucherCode || ''
+      licenseKey = d.giftCardCode || d.voucherCode || d.code || ''
       pin = d.pin || ''
       expiryDate = d.expiryDate || d.expiresAt || ''
       downloadUrl = d.url || d.link || ''
@@ -105,7 +106,7 @@ function getInitialDeliveryForItem(item, existingDelivery, order) {
       'email', 'username', 'user', 'login', 'account',
       'password', 'pass', 'secret',
       'key', 'licenseKey', 'license', 'serial',
-      'activationCode', 'code',
+      'activationCode', 'code', 'giftCardCode', 'voucherCode',
       'profileName', 'profileSlot',
       'pin', 'profilePin', 'profile', 'screen',
       'expiryDate', 'expiresAt', 'validUntil', 'expiration',
@@ -197,7 +198,16 @@ export default function AdminOrders() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
   const [paymentStatus, setPaymentStatus] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [inspecting, setInspecting] = useState(null)
+  const [detailTab, setDetailTab] = useState('overview')
+  const [busy, setBusy] = useState(false)
+  const mutationLock = useRef(false)
+  const listRequest = useRef(0)
+  const inspectLock = useRef(false)
+  const invoiceLock = useRef(false)
+  const reduceMotion = useReducedMotion()
   const [selected, setSelected] = useState(null)
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
@@ -208,6 +218,8 @@ export default function AdminOrders() {
   const { notify } = useToast()
 
   const openInvoice = async (orderOrId) => {
+    if (invoiceLock.current) return
+    invoiceLock.current = true
     try {
       const orderId = typeof orderOrId === 'object' ? orderOrId._id : orderOrId
       if (typeof orderOrId === 'object' && orderOrId.items?.length && orderOrId.payment) {
@@ -220,6 +232,7 @@ export default function AdminOrders() {
     } catch (err) {
       notify(apiErrorMessage(err, 'Failed to load invoice details'), 'error')
     } finally {
+      invoiceLock.current = false
       setInvoiceLoading(false)
     }
   }
@@ -279,7 +292,7 @@ export default function AdminOrders() {
     const csvContent = [
       headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(','),
       ...rows.map((row) =>
-        row.map((val) => `"${String(val ?? '').replace(/"/g, '""')}"`).join(',')
+        row.map(csvCell).join(',')
       ),
     ].join('\r\n')
 
@@ -303,7 +316,9 @@ export default function AdminOrders() {
     queryStatus = status,
     queryPayment = paymentStatus
   ) => {
+    const request = ++listRequest.current
     setLoading(true)
+    setLoadError(false)
     try {
       const params = { limit: currentLimit }
       if (cursor) {
@@ -314,12 +329,15 @@ export default function AdminOrders() {
       if (queryStatus && queryStatus.trim()) params.status = queryStatus.trim()
       if (queryPayment && queryPayment.trim()) params.paymentStatus = queryPayment.trim()
       const response = await adminGet('/orders', params)
+      if (request !== listRequest.current) return
       setItems(response.data || [])
       setMeta(response.meta || {})
     } catch (error) {
+      if (request !== listRequest.current) return
+      setLoadError(true)
       notify(apiErrorMessage(error), 'error')
     } finally {
-      setLoading(false)
+      if (request === listRequest.current) setLoading(false)
     }
   }
 
@@ -364,28 +382,35 @@ export default function AdminOrders() {
   }
 
   const inspect = async (id) => {
+    if (inspectLock.current) return
+    inspectLock.current = true
+    setInspecting(id)
     try {
       const [orderRes, inventoryRes] = await Promise.all([
         adminGet(`/orders/${id}`),
         adminGet('/inventory/items', { status: 'available' }),
       ])
       const order = orderRes.data
-      const firstUndelivered = order.items.find((item) => !(order.deliveries || []).some((entry) => String(entry.orderItemId) === String(item._id))) || order.items[0]
+      const firstUndelivered = (order.items || []).find((item) => !(order.deliveries || []).some((entry) => String(entry.orderItemId) === String(item._id))) || order.items?.[0]
       setSelected(order)
       setAvailableInventory(inventoryRes.data || [])
       setNote(order.internalNotes || '')
 
       const existingDelivery = (order.deliveries || []).find((entry) => String(entry.orderItemId) === String(firstUndelivered?._id))
       setDelivery(getInitialDeliveryForItem(firstUndelivered, existingDelivery, order))
+      setDetailTab('overview')
       setOpen(true)
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
+    } finally {
+      inspectLock.current = false
+      setInspecting(null)
     }
   }
 
   const selectOrderItem = (orderItemId, currentOrder = selected) => {
     if (!currentOrder) return
-    const item = currentOrder.items.find((i) => String(i._id) === String(orderItemId)) || currentOrder.items[0]
+    const item = (currentOrder.items || []).find((i) => String(i._id) === String(orderItemId)) || currentOrder.items?.[0]
     if (!item) return
     const existingDelivery = (currentOrder.deliveries || []).find((d) => String(d.orderItemId) === String(item._id))
     const populated = getInitialDeliveryForItem(item, existingDelivery, currentOrder)
@@ -401,10 +426,10 @@ export default function AdminOrders() {
     const order = orderRes.data
     setSelected(order)
     setAvailableInventory(inventoryRes.data || [])
-    load(q, status, paymentStatus)
+    await load(null, 'next', limit, q, status, paymentStatus)
 
     // Refresh active delivery form with updated credentials for current item
-    const currentItem = order.items.find((i) => String(i._id) === String(delivery.orderItemId)) || order.items[0]
+    const currentItem = (order.items || []).find((i) => String(i._id) === String(delivery.orderItemId)) || order.items?.[0]
     if (currentItem) {
       const existingDelivery = (order.deliveries || []).find((d) => String(d.orderItemId) === String(currentItem._id))
       setDelivery(getInitialDeliveryForItem(currentItem, existingDelivery, order))
@@ -412,32 +437,50 @@ export default function AdminOrders() {
   }
 
   const payment = async (next) => {
+    if (!selected || mutationLock.current) return
+    mutationLock.current = true
+    setBusy(true)
     try {
       await adminPatch(`/orders/${selected._id}/payment`, { status: next, note: '' })
       notify(`Payment ${next}`)
       await refreshSelected()
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
+    } finally {
+      mutationLock.current = false
+      setBusy(false)
     }
   }
 
   const orderStatus = async (next) => {
+    if (!selected || mutationLock.current) return
+    mutationLock.current = true
+    setBusy(true)
     try {
       await adminPatch(`/orders/${selected._id}/status`, { status: next, note: '' })
       notify(`Order marked ${next}`)
       await refreshSelected()
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
+    } finally {
+      mutationLock.current = false
+      setBusy(false)
     }
   }
 
   const saveNote = async () => {
+    if (!selected || mutationLock.current) return
+    mutationLock.current = true
+    setBusy(true)
     try {
       await adminPatch(`/orders/${selected._id}/note`, { note })
       notify('Internal note saved')
       await refreshSelected()
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
+    } finally {
+      mutationLock.current = false
+      setBusy(false)
     }
   }
 
@@ -445,6 +488,9 @@ export default function AdminOrders() {
     if (!value) return
     const reason = window.prompt(`Enter reason for security blacklisting (${type}: ${value}):`, `Fraud/suspicious order ${selected?.orderNumber}`)
     if (!reason) return
+    if (!selected || mutationLock.current) return
+    mutationLock.current = true
+    setBusy(true)
     try {
       await adminPost('/features/fraud-blocks', {
         type,
@@ -454,6 +500,9 @@ export default function AdminOrders() {
       notify(`${type.toUpperCase()} (${value}) added to security blacklist!`)
     } catch (err) {
       notify(apiErrorMessage(err), 'error')
+    } finally {
+      mutationLock.current = false
+      setBusy(false)
     }
   }
 
@@ -506,6 +555,15 @@ export default function AdminOrders() {
     }))
   }
 
+  const copyCustomerValue = async (value) => {
+    try {
+      await navigator.clipboard.writeText(String(value))
+      notify('Copied to clipboard')
+    } catch {
+      notify('Unable to copy. Please select the value manually.', 'error')
+    }
+  }
+
   const addCustomField = () => {
     setDelivery((current) => ({
       ...current,
@@ -538,6 +596,9 @@ export default function AdminOrders() {
   const deliver = async (event) => {
     event.preventDefault()
 
+    if (!selected || mutationLock.current) return
+    mutationLock.current = true
+    setBusy(true)
     try {
       const payload = {
         orderItemId: delivery.orderItemId,
@@ -550,7 +611,7 @@ export default function AdminOrders() {
           throw new Error('Please select at least one protected inventory item from the vault')
         }
         payload.inventoryItemIds = delivery.inventoryItemIds
-      } else if (delivery.credType === 'topup' || isTopUpItem) {
+      } else if (delivery.credType === 'topup') {
         payload.details = {
           deliveryType: 'topup',
           topUpStatus: 'completed',
@@ -592,7 +653,7 @@ export default function AdminOrders() {
           if (delivery.instructions?.trim()) details.instructions = delivery.instructions.trim()
         } else {
           // custom
-          if (!delivery.customText.trim() && !(delivery.customFields || []).length) {
+          if (!delivery.customText.trim() && !(delivery.customFields || []).some(cf => cf.key?.trim() && cf.value?.trim())) {
             throw new Error('Please enter the delivery credentials or custom fields')
           }
           if (delivery.customText.trim()) details.details = delivery.customText.trim()
@@ -601,8 +662,11 @@ export default function AdminOrders() {
 
         // Attach any extra dynamic custom fields
         for (const cf of delivery.customFields || []) {
-          if (cf.key?.trim() && cf.value?.trim()) {
-            details[cf.key.trim()] = cf.value.trim()
+          const key = cf.key?.trim()
+          const value = cf.value?.trim()
+          if (key && value) {
+            if (['__proto__', 'constructor', 'prototype'].includes(key) || Object.prototype.hasOwnProperty.call(details, key)) throw new Error('Additional fields must have unique, non-reserved names')
+            details[key] = value
           }
         }
 
@@ -614,6 +678,9 @@ export default function AdminOrders() {
       await refreshSelected()
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
+    } finally {
+      mutationLock.current = false
+      setBusy(false)
     }
   }
 
@@ -621,146 +688,90 @@ export default function AdminOrders() {
     <>
       <AdminPageHeader
         title="Orders"
-        description="Verify payments, inspect bundle/component stock requirements, and deliver protected inventory without splitting a bundle into customer-facing product lines."
+        description="Manage payments, fulfillment and customer orders."
+        action={<button type="button" onClick={exportOrdersCsv} disabled={loading || loadError || !items.length} className={secondaryButton} title="Export current page"><HugeiconsIcon icon={Copy01Icon} size={16} /> Export CSV</button>}
       />
 
-      <form onSubmit={search} className="mb-5 flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <div className="relative flex-1 sm:max-w-md">
-          <HugeiconsIcon icon={Search01Icon} size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--hexa-muted)]" />
-          <input
-            className="hexa-input !pl-11"
-            value={q}
-            onChange={(event) => setQ(event.target.value)}
-            placeholder="Search order #, customer, email, phone, trx ID, product..."
-          />
+      <motion.section initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.22 }} className="mb-6">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[var(--hexa-text)]">Order overview</h2>
+          <span className="text-xs text-[var(--hexa-muted)]">Current page</span>
         </div>
-
-        <select
-          className="hexa-input sm:w-44 font-medium"
-          value={status}
-          onChange={(event) => handleStatusChange(event.target.value)}
-        >
-          <option value="">All order statuses</option>
-          {['pending', 'payment_verification', 'confirmed', 'processing', 'delivered', 'rejected', 'cancelled', 'refunded'].map((value) => (
-            <option key={value} value={value}>
-              {value.replace(/_/g, ' ')}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="hexa-input sm:w-44 font-medium"
-          value={paymentStatus}
-          onChange={(event) => handlePaymentStatusChange(event.target.value)}
-        >
-          <option value="">All payment statuses</option>
-          {['unpaid', 'submitted', 'verified', 'rejected', 'refunded'].map((value) => (
-            <option key={value} value={value}>
-              Payment: {value}
-            </option>
-          ))}
-        </select>
-
-        <div className="flex items-center gap-2">
-          <button type="submit" className="hexa-btn !px-4 !py-2.5">
-            Filter
-          </button>
-          {(q || status || paymentStatus) && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="hexa-btn-secondary !px-3 !py-2.5 text-xs"
-              title="Reset all filters"
-            >
-              Reset
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={exportOrdersCsv}
-            className="hexa-btn-secondary !px-3 !py-2.5 text-xs flex items-center gap-1.5"
-            title="Export filtered orders to CSV"
-          >
-            <HugeiconsIcon icon={Copy01Icon} size={14} /> Export CSV
-          </button>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <OrderMetric icon={PackageIcon} label="Orders" value={items.length.toLocaleString()} loading={loading} error={loadError} />
+          <OrderMetric icon={Clock01Icon} label="Payment review" value={items.filter(o => o.payment?.status === 'submitted').length} loading={loading} error={loadError} tone="amber" />
+          <OrderMetric icon={CheckmarkCircle01Icon} label="Delivered" value={items.filter(o => o.status === 'delivered').length} loading={loading} error={loadError} tone="emerald" />
+          <OrderMetric icon={Invoice01Icon} label="Verified order value" value={money(items.filter(o => o.payment?.status === 'verified').reduce((sum, o) => sum + Number(o.total || 0), 0))} loading={loading} error={loadError} />
         </div>
-      </form>
+      </motion.section>
 
-      <div className="hexa-card overflow-x-auto relative">
-        {loading && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[var(--hexa-card)]/60 backdrop-blur-xs">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-purple-500 border-t-transparent" />
+      <section className="overflow-hidden rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]">
+        <div className="border-b border-[var(--hexa-border)] p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div><h2 className="text-base font-semibold text-[var(--hexa-text)]">All orders</h2><p className="mt-1 text-xs text-[var(--hexa-muted)]">{loading ? 'Loading orders' : loadError ? 'Unable to load orders' : `${items.length} orders on this page`}</p></div>
+            <button type="button" disabled={loading} onClick={() => load()} className={secondaryButton}>Refresh</button>
           </div>
-        )}
-        <table className="w-full min-w-[1000px] text-left text-sm">
-          <thead className="border-b border-[var(--hexa-border)] text-xs text-[var(--hexa-muted)]">
-            <tr>{['Order', 'Customer', 'Payment', 'Transaction', 'Total', 'Status', 'Placed', 'Actions'].map((header) => <th key={header} className="px-5 py-4">{header}</th>)}</tr>
-          </thead>
-          <tbody>
-            {items.length ? (
-              items.map((order) => (
-                <tr key={order._id} className="border-b border-[var(--hexa-border)] last:border-0 hover:bg-white/[0.01]">
-                  <td className="px-5 py-4 font-medium">{order.orderNumber}</td>
-                  <td className="px-5 py-4"><p>{order.customer?.name}</p><p className="text-xs text-[var(--hexa-muted)]">{order.customer?.email}</p></td>
-                  <td className="px-5 py-4"><StatusBadge value={order.payment?.status} /></td>
-                  <td className="px-5 py-4 font-mono text-xs text-[var(--hexa-muted)]">{order.payment?.transactionId || '—'}</td>
-                  <td className="px-5 py-4 font-semibold">৳{Number(order.total || 0).toLocaleString()}</td>
-                  <td className="px-5 py-4"><StatusBadge value={order.status} /></td>
-                  <td className="px-5 py-4 text-xs text-[var(--hexa-muted)]">{new Date(order.createdAt).toLocaleString()}</td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => inspect(order._id)}
-                        className="rounded-lg p-2 text-purple-400 hover:bg-purple-500/10 transition"
-                        title="View & Fulfill Order"
-                      >
-                        <HugeiconsIcon icon={ViewIcon} size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openInvoice(order)}
-                        className="rounded-lg p-2 text-sky-400 hover:bg-sky-500/10 transition"
-                        title="View / Print Invoice"
-                      >
-                        <HugeiconsIcon icon={Invoice01Icon} size={16} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan="8" className="px-5 py-12 text-center text-sm text-[var(--hexa-muted)]">
-                  {loading ? 'Loading orders...' : 'No orders found matching the filter criteria.'}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+          <form onSubmit={search} className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_180px_auto]">
+            <div className="relative min-w-0">
+              <HugeiconsIcon icon={Search01Icon} size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--hexa-muted)]" />
+              <input aria-label="Search orders" className="hexa-input !min-h-[42px] !pl-10 !text-sm" value={q} onChange={event => setQ(event.target.value)} placeholder="Search orders" />
+            </div>
+            <select aria-label="Order status" className={orderInput} value={status} onChange={event => handleStatusChange(event.target.value)}>
+              <option value="">All statuses</option>
+              {['pending', 'payment_verification', 'confirmed', 'processing', 'delivered', 'rejected', 'cancelled', 'refunded'].map(value => <option key={value} value={value}>{humanize(value)}</option>)}
+            </select>
+            <select aria-label="Payment status" className={orderInput} value={paymentStatus} onChange={event => handlePaymentStatusChange(event.target.value)}>
+              <option value="">All payments</option>
+              {['unpaid', 'submitted', 'verified', 'rejected', 'refunded'].map(value => <option key={value} value={value}>{humanize(value)}</option>)}
+            </select>
+            <div className="flex gap-2">
+              <button type="submit" className="hexa-btn min-h-[42px] flex-1 justify-center !px-4">Search</button>
+              {(q || status || paymentStatus) && <button type="button" onClick={resetFilters} className={secondaryButton}>Reset</button>}
+            </div>
+          </form>
+        </div>
 
-        <AdminCursorPagination
-          meta={meta}
-          onNext={handleNext}
-          onPrev={handlePrev}
-          limit={limit}
-          onLimitChange={handleLimitChange}
-          loading={loading}
-          pageSizeOptions={[15, 30, 50, 100]}
-        />
-      </div>
+        {loadError ? <OrderEmpty icon={PackageIcon} title="Unable to load orders" description="Check your connection and try again." action={<button type="button" onClick={() => load()} className={secondaryButton}>Try again</button>} /> : <>
+          <div className="hidden overflow-x-auto md:block" aria-busy={loading}>
+            <table className="w-full min-w-[960px] text-left text-sm">
+              <thead className="border-b border-[var(--hexa-border)] bg-[var(--hexa-surface)] text-[11px] font-medium text-[var(--hexa-muted)]">
+                <tr>{['Order', 'Customer', 'Payment', 'Transaction', 'Total', 'Status', 'Placed', 'Actions'].map(header => <th key={header} scope="col" className="whitespace-nowrap px-4 py-3.5 font-semibold">{header}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--hexa-border)]">
+                {loading ? Array.from({ length: 6 }, (_, i) => <tr key={i}>{Array.from({ length: 8 }, (_, j) => <td key={j} className="px-4 py-5"><div className="motion-safe:animate-pulse h-3 w-full max-w-[100px] rounded-md bg-[var(--hexa-border)]" /></td>)}</tr>) : items.map(order => (
+                  <tr key={order._id} className="transition-colors hover:bg-purple-500/[0.035]">
+                    <td className="px-4 py-4"><button type="button" disabled={Boolean(inspecting)} onClick={() => inspect(order._id)} className="text-left font-semibold text-[var(--hexa-text)] hover:text-purple-400 disabled:opacity-60">{order.orderNumber}</button><p className="mt-1 text-xs text-[var(--hexa-muted)]">{order.items?.length || 0} items</p></td>
+                    <td className="px-4 py-4"><p className="font-medium text-[var(--hexa-text)]">{order.customer?.name || 'Customer'}</p><p className="mt-1 max-w-[190px] truncate text-xs text-[var(--hexa-muted)]" title={order.customer?.email}>{order.customer?.email || '—'}</p></td>
+                    <td className="px-4 py-4"><StatusBadge value={order.payment?.status} /><p className="mt-1 text-xs text-[var(--hexa-muted)]">{order.payment?.methodName || '—'}</p></td>
+                    <td className="px-4 py-4"><span className="block max-w-[130px] truncate text-xs text-[var(--hexa-muted)]" title={order.payment?.transactionId}>{order.payment?.transactionId || '—'}</span></td>
+                    <td className="whitespace-nowrap px-4 py-4 font-semibold tabular-nums text-[var(--hexa-text)]">{money(order.total)}</td>
+                    <td className="px-4 py-4"><StatusBadge value={order.status} /></td>
+                    <td className="whitespace-nowrap px-4 py-4 text-xs text-[var(--hexa-muted)]">{orderDate(order.createdAt)}</td>
+                    <td className="px-4 py-4"><OrderActions order={order} inspect={inspect} openInvoice={openInvoice} inspecting={inspecting} invoiceLoading={invoiceLoading} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="divide-y divide-[var(--hexa-border)] md:hidden" aria-busy={loading}>
+            {loading ? Array.from({ length: 4 }, (_, i) => <div key={i} className="space-y-3 p-4 motion-safe:animate-pulse"><div className="h-4 w-1/2 rounded bg-[var(--hexa-border)]"/><div className="h-3 w-3/4 rounded bg-[var(--hexa-border)]"/><div className="h-8 rounded bg-[var(--hexa-border)]"/></div>) : items.map(order => <article key={order._id} className="space-y-3 p-4"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="font-semibold text-[var(--hexa-text)]">{order.orderNumber}</p><p className="mt-1 truncate text-xs text-[var(--hexa-muted)]">{order.customer?.name || 'Customer'} · {orderDate(order.createdAt)}</p></div><p className="shrink-0 font-semibold tabular-nums">{money(order.total)}</p></div><p className="break-all text-xs text-[var(--hexa-muted)]">{order.customer?.email || '—'} · {order.payment?.transactionId || 'No transaction ID'}</p><div className="flex flex-wrap items-center gap-2"><StatusBadge value={order.status}/><StatusBadge value={order.payment?.status}/><span className="text-xs text-[var(--hexa-muted)]">{order.payment?.methodName}</span></div><OrderActions order={order} inspect={inspect} openInvoice={openInvoice} inspecting={inspecting} invoiceLoading={invoiceLoading}/></article>)}
+          </div>
+          {!loading && !items.length && <OrderEmpty icon={PackageIcon} title="No orders found" description="Try changing your search or filters." action={(q || status || paymentStatus) ? <button type="button" onClick={resetFilters} className={secondaryButton}>Clear filters</button> : null} />}
+          <div className="border-t border-[var(--hexa-border)]"><AdminCursorPagination meta={meta} onNext={handleNext} onPrev={handlePrev} limit={limit} onLimitChange={handleLimitChange} loading={loading} pageSizeOptions={[15, 30, 50, 100]}/></div>
+        </>}
+      </section>
 
-      <Modal open={open} onClose={() => setOpen(false)} title={selected?.orderNumber || 'Order'} maxWidth="max-w-6xl">
+      <Modal open={open} onClose={() => { if (!mutationLock.current) { setOpen(false); setSelected(null); setDelivery(defaultDeliveryState); setAvailableInventory([]); setNote('') } }} title={selected?.orderNumber || 'Order'} maxWidth="max-w-6xl">
         {selected && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--hexa-border)]">
+          <div className="space-y-5 text-[var(--hexa-text)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-4">
               <div className="flex items-center gap-2">
-                <span className="text-xs text-[var(--hexa-muted)]">Order Placed: {new Date(selected.createdAt).toLocaleString()}</span>
+                <span className="text-xs text-[var(--hexa-muted)]">{orderDate(selected.createdAt)}</span>
                 <StatusBadge value={selected.status} />
               </div>
               <button
                 type="button"
-                onClick={() => openInvoice(selected)}
+                disabled={invoiceLoading || busy} onClick={() => openInvoice(selected)}
                 className="hexa-btn-secondary text-xs flex items-center gap-1.5 !py-1.5"
                 title="View & Print Official Invoice"
               >
@@ -768,59 +779,67 @@ export default function AdminOrders() {
               </button>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-4">
-              <div className="rounded-xl border border-[var(--hexa-border)] p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap gap-1 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-1" role="group" aria-label="Order sections">
+                {[{ id: 'overview', label: 'Overview', icon: Invoice01Icon }, { id: 'fulfillment', label: 'Fulfillment', icon: Key01Icon }, { id: 'activity', label: 'Activity', icon: Clock01Icon }].map(tab => <button key={tab.id} type="button" disabled={busy} aria-pressed={detailTab === tab.id} onClick={() => setDetailTab(tab.id)} className={`relative inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${detailTab === tab.id ? 'bg-purple-500/15 text-[var(--hexa-text)]' : 'text-[var(--hexa-muted)] hover:text-[var(--hexa-text)]'}`}><HugeiconsIcon icon={tab.icon} size={15}/>{tab.label}</button>)}
+              </div>
+              <span className="text-xs text-[var(--hexa-muted)]">{(selected.items || []).filter(item => deliveredIds.has(String(item._id))).length} / {selected.items?.length || 0} items delivered</span>
+            </div>
+            <motion.div key={detailTab} initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.18 }} className="space-y-5">
+            {detailTab === 'overview' && <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="min-w-0 break-words rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 text-xs">
                 <span className="font-semibold text-[var(--hexa-muted)] block mb-1.5 uppercase tracking-wider text-[10px]">Customer</span>
-                <p className="font-bold text-sm text-[var(--hexa-text)]">{selected.customer.name}</p>
-                <p className="text-[var(--hexa-muted)] mt-0.5">{selected.customer.email}</p>
-                <p className="font-mono text-purple-400 mt-0.5">{selected.customer.phone || 'No phone'}</p>
+                <p className="font-bold text-sm text-[var(--hexa-text)]">{selected.customer?.name}</p>
+                <p className="text-[var(--hexa-muted)] mt-0.5">{selected.customer?.email}</p>
+                <p className="font-mono text-purple-400 mt-0.5">{selected.customer?.phone || 'No phone'}</p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5 pt-2 border-t border-[var(--hexa-border)]">
-                  {selected.customer.phone && (
+                  {selected.customer?.phone && (
                     <button
                       type="button"
-                      onClick={() => blacklistCustomer('phone', selected.customer.phone)}
+                      disabled={busy} onClick={() => blacklistCustomer('phone', selected.customer?.phone)}
                       className="rounded bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-400 hover:bg-rose-500/20 transition"
                       title="Blacklist customer phone"
                     >
-                      🚫 Block Phone
+                      Block phone
                     </button>
                   )}
-                  {selected.customer.email && (
+                  {selected.customer?.email && (
                     <button
                       type="button"
-                      onClick={() => blacklistCustomer('email', selected.customer.email)}
+                      disabled={busy} onClick={() => blacklistCustomer('email', selected.customer?.email)}
                       className="rounded bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-400 hover:bg-rose-500/20 transition"
                       title="Blacklist customer email"
                     >
-                      🚫 Block Email
+                      Block email
                     </button>
                   )}
                 </div>
               </div>
-              <div className="rounded-xl border border-[var(--hexa-border)] p-4 text-xs">
+              <div className="min-w-0 break-words rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 text-xs">
                 <span className="font-semibold text-[var(--hexa-muted)] block mb-1.5 uppercase tracking-wider text-[10px]">Payment Details</span>
-                <p className="font-semibold text-sm text-[var(--hexa-text)]">{selected.payment.methodName}</p>
-                {selected.payment.paymentAccountNumber && (
+                <p className="font-semibold text-sm text-[var(--hexa-text)]">{selected.payment?.methodName}</p>
+                {selected.payment?.paymentAccountNumber && (
                   <p className="text-[var(--hexa-muted)] mt-0.5">
-                    Account: <span className="font-mono text-purple-400">{selected.payment.paymentAccountNumber}</span>
-                    {selected.payment.accountType ? ` (${selected.payment.accountType})` : ''}
+                    Account: <span className="font-mono text-purple-400">{selected.payment?.paymentAccountNumber}</span>
+                    {selected.payment?.accountType ? ` (${selected.payment?.accountType})` : ''}
                   </p>
                 )}
                 <p className="text-[var(--hexa-muted)] mt-1">
-                  Sender: <span className="font-mono text-purple-300 font-semibold">{selected.payment.senderNumber || '—'}</span>
+                  Sender: <span className="font-mono text-purple-300 font-semibold">{selected.payment?.senderNumber || '—'}</span>
                 </p>
                 <p className="text-[var(--hexa-muted)]">
-                  TrxID: <span className="font-mono font-bold text-[var(--hexa-text)]">{selected.payment.transactionId || '—'}</span>
+                  TrxID: <span className="font-mono font-bold text-[var(--hexa-text)]">{selected.payment?.transactionId || '—'}</span>
                 </p>
               </div>
-              <Info label="Payment status" node={<StatusBadge value={selected.payment.status} />} />
+              <Info label="Payment status" node={<StatusBadge value={selected.payment?.status} />} />
               <Info label="Order status" node={<StatusBadge value={selected.status} />} />
             </div>
 
-            <section className="rounded-xl border border-[var(--hexa-border)] p-5">
-              <h3 className="font-semibold">Order items</h3>
+            <section className="rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Order items</h3><button type="button" onClick={() => setDetailTab('fulfillment')} className={secondaryButton}>Manage fulfillment</button></div>
               <div className="mt-3 space-y-3">
-                {selected.items.map((item) => {
+                {(selected.items || []).map((item) => {
                   const isBundle = (item.itemType || 'product') === 'bundle'
                   const delivered = deliveredIds.has(String(item._id))
                   return (
@@ -860,10 +879,7 @@ export default function AdminOrders() {
                                   key={`item-df-${item._id}-${f.name || fIdx}`}
                                   type="button"
                                   title="Click to copy"
-                                  onClick={() => {
-                                    navigator.clipboard?.writeText(String(f.value))
-                                    notify(`Copied ${f.label}: ${f.value}`)
-                                  }}
+                                  onClick={() => copyCustomerValue(f.value)}
                                   className="inline-flex items-center gap-1 rounded bg-purple-500/10 px-2 py-0.5 text-xs font-semibold text-purple-300 transition hover:bg-purple-500/25"
                                 >
                                   <span className="text-[10px] text-[var(--hexa-muted)]">{f.label}:</span>
@@ -882,10 +898,7 @@ export default function AdminOrders() {
                                   key={`item-ci-${item._id}-${k}`}
                                   type="button"
                                   title="Click to copy"
-                                  onClick={() => {
-                                    navigator.clipboard?.writeText(String(v))
-                                    notify(`Copied ${k}: ${v}`)
-                                  }}
+                                  onClick={() => copyCustomerValue(v)}
                                   className="inline-flex items-center gap-1 rounded bg-purple-500/10 px-2 py-0.5 text-xs font-semibold text-purple-300 transition hover:bg-purple-500/25"
                                 >
                                   <span className="text-[10px] text-[var(--hexa-muted)] capitalize">{k.replace(/([A-Z])/g, ' $1')}:</span>
@@ -926,8 +939,9 @@ export default function AdminOrders() {
               </div>
             </section>
 
-            <div className="grid gap-6 xl:grid-cols-2">
-              <section className="rounded-xl border border-[var(--hexa-border)] p-5">
+            </>}
+            {detailTab === 'fulfillment' && <div className="grid items-start gap-5 xl:grid-cols-[minmax(240px,0.85fr)_minmax(0,1.8fr)]">
+              <section className="rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 sm:p-5">
                 <h3 className="font-semibold">Payment verification</h3>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {[
@@ -935,16 +949,16 @@ export default function AdminOrders() {
                     { id: 'rejected', label: 'Reject payment', activeLabel: '✓ Payment Rejected' },
                     { id: 'refunded', label: 'Refund payment', activeLabel: '✓ Payment Refunded' },
                   ].map((p) => {
-                    const isActive = selected.payment.status === p.id
+                    const isActive = selected.payment?.status === p.id
                     return (
                       <button
                         key={p.id}
                         type="button"
-                        disabled={p.id === 'verified' && ['rejected', 'refunded'].includes(selected.payment.status)}
+                        disabled={busy || isActive || (p.id === 'verified' && ['rejected', 'refunded'].includes(selected.payment?.status))}
                         onClick={() => payment(p.id)}
                         className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
                           isActive
-                            ? 'bg-purple-600 text-white shadow-md ring-2 ring-purple-400/50'
+                            ? 'bg-purple-500/15 text-purple-400 border border-purple-500/40'
                             : 'border border-[var(--hexa-border)] bg-[var(--hexa-surface)] text-[var(--hexa-muted)] hover:text-[var(--hexa-text)] hover:border-purple-500/30'
                         } disabled:opacity-40 disabled:cursor-not-allowed`}
                       >
@@ -958,16 +972,16 @@ export default function AdminOrders() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   {['confirmed', 'processing', 'delivered', 'cancelled'].map((value) => {
                     const isActive = selected.status === value
-                    const isDisabled = value === 'delivered' && (!allItemsDelivered || selected.payment.status !== 'verified')
+                    const isDisabled = value === 'delivered' && (!allItemsDelivered || selected.payment?.status !== 'verified')
                     return (
                       <button
                         key={value}
                         type="button"
-                        disabled={isDisabled}
+                        disabled={busy || isActive || isDisabled}
                         onClick={() => orderStatus(value)}
                         className={`rounded-xl px-3.5 py-2 text-xs font-bold capitalize transition ${
                           isActive
-                            ? 'bg-purple-600 text-white shadow-md ring-2 ring-purple-400/50'
+                            ? 'bg-purple-500/15 text-purple-400 border border-purple-500/40'
                             : 'border border-[var(--hexa-border)] bg-[var(--hexa-surface)] text-[var(--hexa-muted)] hover:text-[var(--hexa-text)] hover:border-purple-500/30'
                         } disabled:opacity-40 disabled:cursor-not-allowed`}
                       >
@@ -979,15 +993,15 @@ export default function AdminOrders() {
                 {!allItemsDelivered && <p className="mt-2 text-xs text-[var(--hexa-muted)]">The UI enables “delivered” only after every order line has a delivery record.</p>}
               </section>
 
-              <form onSubmit={deliver} className="rounded-2xl border border-purple-500/30 bg-purple-500/[0.04] p-5 sm:p-6 shadow-sm">
+              <form onSubmit={deliver} aria-busy={busy} className="min-w-0 rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 sm:p-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--hexa-border)] pb-4">
                   <div>
                     <h3 className="flex items-center gap-2 font-bold text-base text-[var(--hexa-text)]">
                       <HugeiconsIcon icon={Key01Icon} size={18} className="text-purple-400" />
-                      Order Fulfillment & Credential Delivery
+                      Credential delivery
                     </h3>
                     <p className="mt-1 text-xs text-[var(--hexa-muted)]">
-                      Assign, inspect, or edit decrypted credentials for each order item.
+                      Deliver or update credentials for an order item.
                     </p>
                   </div>
                   {currentDelivered ? (
@@ -1001,15 +1015,16 @@ export default function AdminOrders() {
                   )}
                 </div>
 
+                <fieldset disabled={busy} className="min-w-0 border-0 p-0">
                 <div className="mt-4">
                   <label className="block">
-                    <span className="hexa-label">Select Order Item to Fulfill</span>
+                    <span className="hexa-label">Order item</span>
                     <select
-                      className="hexa-input font-medium"
+                      className={orderInput}
                       value={delivery.orderItemId}
-                      onChange={(event) => selectOrderItem(event.target.value)}
+                      disabled={busy} onChange={(event) => selectOrderItem(event.target.value)}
                     >
-                      {selected.items.map((item) => {
+                      {(selected.items || []).map((item) => {
                         const isDelivered = (selected.deliveries || []).some((d) => String(d.orderItemId) === String(item._id))
                         return (
                           <option key={item._id} value={item._id}>
@@ -1030,9 +1045,9 @@ export default function AdminOrders() {
                     <div className="flex items-start gap-2">
                       <HugeiconsIcon icon={Edit02Icon} size={16} className="shrink-0 mt-0.5 text-purple-400" />
                       <div>
-                        <p className="font-semibold text-purple-300">Previously Delivered Credentials Loaded</p>
+                        <p className="font-semibold text-purple-300">Existing delivery</p>
                         <p className="mt-0.5 text-purple-200/80">
-                          Editing the fields below will immediately update the delivered credentials in the customer&apos;s account.
+                          Saving changes updates the customer&apos;s delivery.
                         </p>
                       </div>
                     </div>
@@ -1049,7 +1064,7 @@ export default function AdminOrders() {
                           referenceId: '',
                           customText: '',
                           inventoryItemIds: [],
-                          instructions: 'Replacement credential issued by store admin.',
+                          instructions: '',
                         }))
                         notify('Form cleared for issuing replacement credentials. Enter fresh details or choose Vault and click Deliver Credentials.')
                       }}
@@ -1064,9 +1079,9 @@ export default function AdminOrders() {
                 {/* Delivery Type Switcher Tabs */}
                 <div className="mt-5">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--hexa-muted)] block mb-2">
-                    Fulfillment / Credential Type
+                    Delivery type
                   </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
                     {[
                       { id: 'subscription', label: 'Subscription', icon: Tv01Icon },
                       { id: 'license', label: 'License / Key', icon: Key01Icon },
@@ -1082,7 +1097,7 @@ export default function AdminOrders() {
                         <button
                           key={tab.id}
                           type="button"
-                          onClick={() => setDelivery((current) => ({ ...current, credType: tab.id }))}
+                          disabled={busy} aria-pressed={isActive} onClick={() => setDelivery((current) => ({ ...current, credType: tab.id }))}
                           className={`flex items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-semibold transition ${
                             isActive
                               ? 'border-purple-500 bg-purple-500/15 text-purple-300 shadow-xs'
@@ -1101,73 +1116,61 @@ export default function AdminOrders() {
                 <div className="mt-5 space-y-4">
                   {/* Subscription Form */}
                   {delivery.credType === 'subscription' && (
-                    <div className="space-y-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]/50 p-4">
+                    <div className="space-y-4 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-3 sm:p-4">
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
-                          <span className="hexa-label">Account Email / Username *</span>
+                          <span className="hexa-label">Email or username *</span>
                           <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="user@example.com"
+                            className={orderInput}
                             value={delivery.email}
                             onChange={(e) => setDelivery({ ...delivery, email: e.target.value })}
                             required
                           />
                         </label>
-                        <label className="block">
+                        <div className="block">
                           <span className="hexa-label">Password *</span>
-                          <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="Account password"
-                            value={delivery.password}
-                            onChange={(e) => setDelivery({ ...delivery, password: e.target.value })}
-                            required
-                          />
-                        </label>
+                          <SecretInput key={delivery.orderItemId} value={delivery.password} onChange={value => setDelivery(current => ({ ...current, password: value }))} />
+                        </div>
                       </div>
                       <div className="grid gap-3 sm:grid-cols-3">
                         <label className="block">
-                          <span className="hexa-label">Profile Name / Slot</span>
+                          <span className="hexa-label">Profile</span>
                           <input
-                            className="hexa-input text-xs"
-                            placeholder="e.g. Profile 3 / Slot 1"
+                            className={orderInput}
                             value={delivery.profileName}
                             onChange={(e) => setDelivery({ ...delivery, profileName: e.target.value })}
                           />
                         </label>
                         <label className="block">
-                          <span className="hexa-label">PIN / Screen Lock</span>
+                          <span className="hexa-label">PIN</span>
                           <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="e.g. 1234"
+                            className={orderInput}
                             value={delivery.pin}
                             onChange={(e) => setDelivery({ ...delivery, pin: e.target.value })}
                           />
                         </label>
                         <label className="block">
-                          <span className="hexa-label">Expiry Date / Duration</span>
+                          <span className="hexa-label">Validity</span>
                           <input
-                            className="hexa-input text-xs"
-                            placeholder="e.g. 30 Days / 2026-10-15"
+                            className={orderInput}
                             value={delivery.expiryDate}
                             onChange={(e) => setDelivery({ ...delivery, expiryDate: e.target.value })}
                           />
                         </label>
                       </div>
                       <label className="block">
-                        <span className="hexa-label">Service / Login URL</span>
+                        <span className="hexa-label">Login URL</span>
                         <input
-                          className="hexa-input text-xs"
-                          placeholder="https://..."
+                          className={orderInput}
                           value={delivery.downloadUrl}
                           onChange={(e) => setDelivery({ ...delivery, downloadUrl: e.target.value })}
                         />
                       </label>
                       <label className="block">
-                        <span className="hexa-label">Delivery Instructions / Rules</span>
+                        <span className="hexa-label">Instructions</span>
                         <textarea
                           rows={2}
-                          className="hexa-input text-xs"
-                          placeholder="e.g. Do not change profile name or master password. Use assigned profile only."
+                          className={orderInput}
                           value={delivery.instructions}
                           onChange={(e) => setDelivery({ ...delivery, instructions: e.target.value })}
                         />
@@ -1177,12 +1180,11 @@ export default function AdminOrders() {
 
                   {/* License Key Form */}
                   {delivery.credType === 'license' && (
-                    <div className="space-y-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]/50 p-4">
+                    <div className="space-y-4 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-3 sm:p-4">
                       <label className="block">
-                        <span className="hexa-label">License Key / Product Serial *</span>
+                        <span className="hexa-label">License key *</span>
                         <input
-                          className="hexa-input text-xs font-mono font-bold tracking-wider"
-                          placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
+                          className={orderInput}
                           value={delivery.licenseKey}
                           onChange={(e) => setDelivery({ ...delivery, licenseKey: e.target.value })}
                           required
@@ -1190,29 +1192,26 @@ export default function AdminOrders() {
                       </label>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
-                          <span className="hexa-label">Activation Code / Token</span>
+                          <span className="hexa-label">Activation code</span>
                           <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="Optional secondary activation token"
+                            className={orderInput}
                             value={delivery.activationCode}
                             onChange={(e) => setDelivery({ ...delivery, activationCode: e.target.value })}
                           />
                         </label>
                         <label className="block">
-                          <span className="hexa-label">Expiry Date / Validity</span>
+                          <span className="hexa-label">Validity</span>
                           <input
-                            className="hexa-input text-xs"
-                            placeholder="e.g. Lifetime / 1 Year"
+                            className={orderInput}
                             value={delivery.expiryDate}
                             onChange={(e) => setDelivery({ ...delivery, expiryDate: e.target.value })}
                           />
                         </label>
                       </div>
                       <label className="block">
-                        <span className="hexa-label">Download URL / Official Setup Link</span>
+                        <span className="hexa-label">Download URL</span>
                         <input
-                          className="hexa-input text-xs"
-                          placeholder="https://..."
+                          className={orderInput}
                           value={delivery.downloadUrl}
                           onChange={(e) => setDelivery({ ...delivery, downloadUrl: e.target.value })}
                         />
@@ -1221,8 +1220,7 @@ export default function AdminOrders() {
                         <span className="hexa-label">Activation Instructions</span>
                         <textarea
                           rows={2}
-                          className="hexa-input text-xs"
-                          placeholder="Step-by-step activation guide or notes for customer"
+                          className={orderInput}
                           value={delivery.instructions}
                           onChange={(e) => setDelivery({ ...delivery, instructions: e.target.value })}
                         />
@@ -1236,7 +1234,7 @@ export default function AdminOrders() {
                       <div className="flex items-center gap-2">
                         <HugeiconsIcon icon={GameController01Icon} size={20} className="text-purple-400" />
                         <h4 className="font-bold text-sm text-[var(--hexa-text)]">
-                          Direct In-Game Top-Up Fulfillment
+                          Game top-up
                         </h4>
                       </div>
 
@@ -1251,10 +1249,7 @@ export default function AdminOrders() {
                               <button
                                 key={`topup-df-${currentOrderItem?._id || 'topup'}-${f.name || fIdx}`}
                                 type="button"
-                                onClick={() => {
-                                  navigator.clipboard?.writeText(String(f.value))
-                                  notify(`Copied ${f.label}: ${f.value}`)
-                                }}
+                                onClick={() => copyCustomerValue(f.value)}
                                 className="flex items-center justify-between gap-2 rounded-lg bg-purple-500/10 border border-purple-500/20 p-2 text-left hover:bg-purple-500/20 transition"
                               >
                                 <div className="min-w-0">
@@ -1276,10 +1271,7 @@ export default function AdminOrders() {
                               <button
                                 key={`topup-ci-${currentOrderItem?._id || 'topup'}-${k}`}
                                 type="button"
-                                onClick={() => {
-                                  navigator.clipboard?.writeText(String(v))
-                                  notify(`Copied ${k}: ${v}`)
-                                }}
+                                onClick={() => copyCustomerValue(v)}
                                 className="flex items-center justify-between gap-2 rounded-lg bg-purple-500/10 border border-purple-500/20 p-2 text-left hover:bg-purple-500/20 transition"
                               >
                                 <div className="min-w-0">
@@ -1297,10 +1289,9 @@ export default function AdminOrders() {
 
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
-                          <span className="hexa-label">Top-Up Reference / Trx ID</span>
+                          <span className="hexa-label">Transaction reference</span>
                           <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="e.g. MOOGOLD-98124 / UNIPIN-7821"
+                            className={orderInput}
                             value={delivery.referenceId}
                             onChange={(e) => setDelivery({ ...delivery, referenceId: e.target.value })}
                           />
@@ -1308,8 +1299,7 @@ export default function AdminOrders() {
                         <label className="block">
                           <span className="hexa-label">Confirmation Note</span>
                           <input
-                            className="hexa-input text-xs"
-                            placeholder="e.g. Direct In-Game Top-Up Completed."
+                            className={orderInput}
                             value={delivery.instructions}
                             onChange={(e) => setDelivery({ ...delivery, instructions: e.target.value })}
                           />
@@ -1320,12 +1310,11 @@ export default function AdminOrders() {
 
                   {/* Gift Card Form */}
                   {delivery.credType === 'giftcard' && (
-                    <div className="space-y-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]/50 p-4">
+                    <div className="space-y-4 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-3 sm:p-4">
                       <label className="block">
-                        <span className="hexa-label">Gift Card Code / Voucher PIN *</span>
+                        <span className="hexa-label">Voucher code *</span>
                         <input
-                          className="hexa-input text-xs font-mono font-bold tracking-wider"
-                          placeholder="XXXX-XXXX-XXXX-XXXX"
+                          className={orderInput}
                           value={delivery.licenseKey}
                           onChange={(e) => setDelivery({ ...delivery, licenseKey: e.target.value })}
                           required
@@ -1333,10 +1322,9 @@ export default function AdminOrders() {
                       </label>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
-                          <span className="hexa-label">Card PIN / Security Code</span>
+                          <span className="hexa-label">PIN</span>
                           <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="PIN (if applicable)"
+                            className={orderInput}
                             value={delivery.pin}
                             onChange={(e) => setDelivery({ ...delivery, pin: e.target.value })}
                           />
@@ -1344,18 +1332,16 @@ export default function AdminOrders() {
                         <label className="block">
                           <span className="hexa-label">Expiry Date</span>
                           <input
-                            className="hexa-input text-xs"
-                            placeholder="e.g. No Expiry / 2026-12-31"
+                            className={orderInput}
                             value={delivery.expiryDate}
                             onChange={(e) => setDelivery({ ...delivery, expiryDate: e.target.value })}
                           />
                         </label>
                       </div>
                       <label className="block">
-                        <span className="hexa-label">Redemption Page URL</span>
+                        <span className="hexa-label">Redemption URL</span>
                         <input
-                          className="hexa-input text-xs"
-                          placeholder="https://..."
+                          className={orderInput}
                           value={delivery.downloadUrl}
                           onChange={(e) => setDelivery({ ...delivery, downloadUrl: e.target.value })}
                         />
@@ -1364,8 +1350,7 @@ export default function AdminOrders() {
                         <span className="hexa-label">Redemption Instructions</span>
                         <textarea
                           rows={2}
-                          className="hexa-input text-xs"
-                          placeholder="How the customer should redeem this gift card"
+                          className={orderInput}
                           value={delivery.instructions}
                           onChange={(e) => setDelivery({ ...delivery, instructions: e.target.value })}
                         />
@@ -1375,44 +1360,35 @@ export default function AdminOrders() {
 
                   {/* Digital Account Form */}
                   {delivery.credType === 'account' && (
-                    <div className="space-y-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]/50 p-4">
+                    <div className="space-y-4 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-3 sm:p-4">
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
-                          <span className="hexa-label">Account Email / Username *</span>
+                          <span className="hexa-label">Email or username *</span>
                           <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="username / email"
+                            className={orderInput}
                             value={delivery.email}
                             onChange={(e) => setDelivery({ ...delivery, email: e.target.value })}
                             required
                           />
                         </label>
-                        <label className="block">
+                        <div className="block">
                           <span className="hexa-label">Password *</span>
-                          <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="account password"
-                            value={delivery.password}
-                            onChange={(e) => setDelivery({ ...delivery, password: e.target.value })}
-                            required
-                          />
-                        </label>
+                          <SecretInput key={delivery.orderItemId} value={delivery.password} onChange={value => setDelivery(current => ({ ...current, password: value }))} />
+                        </div>
                       </div>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block">
-                          <span className="hexa-label">2FA / Backup Key / PIN</span>
+                          <span className="hexa-label">Backup code or PIN</span>
                           <input
-                            className="hexa-input text-xs font-mono"
-                            placeholder="Optional backup code or PIN"
+                            className={orderInput}
                             value={delivery.pin}
                             onChange={(e) => setDelivery({ ...delivery, pin: e.target.value })}
                           />
                         </label>
                         <label className="block">
-                          <span className="hexa-label">Expiry / Guarantee Period</span>
+                          <span className="hexa-label">Validity</span>
                           <input
-                            className="hexa-input text-xs"
-                            placeholder="e.g. 6 Months Warranty"
+                            className={orderInput}
                             value={delivery.expiryDate}
                             onChange={(e) => setDelivery({ ...delivery, expiryDate: e.target.value })}
                           />
@@ -1421,18 +1397,16 @@ export default function AdminOrders() {
                       <label className="block">
                         <span className="hexa-label">Login Portal URL</span>
                         <input
-                          className="hexa-input text-xs"
-                          placeholder="https://..."
+                          className={orderInput}
                           value={delivery.downloadUrl}
                           onChange={(e) => setDelivery({ ...delivery, downloadUrl: e.target.value })}
                         />
                       </label>
                       <label className="block">
-                        <span className="hexa-label">Delivery Notes & Security Instructions</span>
+                        <span className="hexa-label">Instructions</span>
                         <textarea
                           rows={2}
-                          className="hexa-input text-xs"
-                          placeholder="Security instructions, 2FA recovery rules, or customer guide"
+                          className={orderInput}
                           value={delivery.instructions}
                           onChange={(e) => setDelivery({ ...delivery, instructions: e.target.value })}
                         />
@@ -1442,13 +1416,12 @@ export default function AdminOrders() {
 
                   {/* Custom Text Form */}
                   {delivery.credType === 'custom' && (
-                    <div className="space-y-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]/50 p-4">
+                    <div className="space-y-4 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-3 sm:p-4">
                       <label className="block">
-                        <span className="hexa-label">Custom Delivery Details / Credentials</span>
+                        <span className="hexa-label">Delivery details *</span>
                         <textarea
                           rows={4}
-                          className="hexa-input text-xs font-mono"
-                          placeholder="Enter license keys, login links, custom access credentials..."
+                          className={orderInput}
                           value={delivery.customText}
                           onChange={(e) => setDelivery({ ...delivery, customText: e.target.value })}
                         />
@@ -1457,8 +1430,7 @@ export default function AdminOrders() {
                         <span className="hexa-label">Instructions (Optional)</span>
                         <textarea
                           rows={2}
-                          className="hexa-input text-xs"
-                          placeholder="Customer instructions"
+                          className={orderInput}
                           value={delivery.instructions}
                           onChange={(e) => setDelivery({ ...delivery, instructions: e.target.value })}
                         />
@@ -1473,7 +1445,7 @@ export default function AdminOrders() {
                         <div>
                           <p className="flex items-center gap-2 text-sm font-semibold">
                             <HugeiconsIcon icon={PackageIcon} size={16} className="text-purple-400" />
-                            Vault Protected Inventory
+                            Inventory vault
                           </p>
                           <p className="mt-1 text-xs text-[var(--hexa-muted)]">
                             Required credential units: {expectedInventory.reduce((sum, entry) => sum + entry.quantity, 0)}
@@ -1517,12 +1489,12 @@ export default function AdminOrders() {
                   )}
 
                   {/* Dynamic Custom Fields Section */}
-                  {delivery.credType !== 'vault' && (
+                  {!['vault', 'topup'].includes(delivery.credType) && (
                     <div className="rounded-xl border border-dashed border-[var(--hexa-border)] bg-[var(--hexa-surface)]/40 p-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold text-[var(--hexa-text)] flex items-center gap-1.5">
                           <HugeiconsIcon icon={PlusSignIcon} size={13} className="text-purple-400" />
-                          Additional Dynamic Delivery Fields (Optional)
+                          Additional fields
                         </span>
                         <button
                           type="button"
@@ -1536,14 +1508,14 @@ export default function AdminOrders() {
                       {(delivery.customFields || []).map((cf, index) => (
                         <div key={index} className="flex items-center gap-2">
                           <input
-                            className="hexa-input text-xs w-1/3"
-                            placeholder="Field Name (e.g. Region)"
+                            className="hexa-input !w-1/3 !text-sm"
+                            placeholder="Field name" aria-label="Custom field name"
                             value={cf.key}
                             onChange={(e) => updateCustomField(index, 'key', e.target.value)}
                           />
                           <input
-                            className="hexa-input text-xs flex-1"
-                            placeholder="Field Value (e.g. Global)"
+                            className="hexa-input min-w-0 flex-1 !text-sm"
+                            placeholder="Value" aria-label="Custom field value"
                             value={cf.value}
                             onChange={(e) => updateCustomField(index, 'value', e.target.value)}
                           />
@@ -1564,10 +1536,9 @@ export default function AdminOrders() {
                 {/* Summary & Mark as Delivered Checkbox */}
                 <div className="mt-5 pt-4 border-t border-[var(--hexa-border)] space-y-3">
                   <label className="block">
-                    <span className="hexa-label">Delivery Summary / Badge</span>
+                    <span className="hexa-label">Delivery summary</span>
                     <input
-                      className="hexa-input text-xs"
-                      placeholder="e.g. 1 Month Premium Subscription"
+                      className={orderInput}
                       value={delivery.summary}
                       onChange={(e) => setDelivery({ ...delivery, summary: e.target.value })}
                     />
@@ -1585,7 +1556,7 @@ export default function AdminOrders() {
                         Mark order as &quot;Delivered&quot; upon saving
                       </span>
                       <p className="text-[11px] text-[var(--hexa-muted)] mt-0.5">
-                        Updates the order status to Delivered, completes subscriptions, and notifies the customer.
+                        Requests final delivery status when saving.
                       </p>
                     </div>
                   </label>
@@ -1593,18 +1564,20 @@ export default function AdminOrders() {
 
                 <button
                   type="submit"
-                  className="hexa-btn mt-5 w-full justify-center !py-3 text-sm font-bold shadow-md !bg-purple-600 hover:!bg-purple-500 text-white"
+                  disabled={busy || !currentOrderItem} className="hexa-btn mt-5 w-full justify-center !py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <HugeiconsIcon icon={Key01Icon} size={18} />
-                  {currentDelivered ? 'Update Delivered Credentials' : 'Save & Deliver Credentials'}
+                  {busy ? 'Saving…' : currentDelivered ? 'Update delivery' : 'Save & deliver'}
                 </button>
+                </fieldset>
               </form>
             </div>
 
-            {selected.deliveries?.length > 0 && (
+            }
+            {detailTab === 'fulfillment' && selected.deliveries?.length > 0 && (
               <section className="rounded-xl border border-purple-500/30 bg-purple-500/[0.03] p-5">
                 <h3 className="font-bold text-base text-[var(--hexa-text)] flex items-center gap-2 mb-3">
-                  <HugeiconsIcon icon={Key01Icon} size={18} className="text-purple-500" /> Active Digital Deliveries (Delivered to Customer)
+                  <HugeiconsIcon icon={Key01Icon} size={18} className="text-purple-500" /> Delivered credentials
                 </h3>
                 <div className="space-y-4">
                   {selected.deliveries.map((deliveryEntry) => (
@@ -1620,24 +1593,28 @@ export default function AdminOrders() {
               </section>
             )}
 
-            <section className="rounded-xl border border-[var(--hexa-border)] p-5">
-              <h3 className="font-semibold">Internal admin note</h3>
+            {detailTab === 'activity' && <>
+            <section className="rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 sm:p-5">
+              <h3 className="font-semibold">Internal note</h3>
               <p className="mt-1 text-xs text-[var(--hexa-muted)]">Visible to administrators only. Do not place passwords or login secrets here.</p>
-              <textarea rows="4" maxLength="3000" className="hexa-input mt-3" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Payment checks, customer follow-up, fulfillment notes…" />
-              <div className="mt-3 flex justify-end"><button type="button" onClick={saveNote} className="hexa-btn-secondary !px-4 !py-2 text-sm">Save note</button></div>
+              <textarea rows="4" maxLength="3000" className="hexa-input mt-3" value={note} onChange={(event) => setNote(event.target.value)} />
+              <div className="mt-3 flex justify-end"><button type="button" onClick={saveNote} disabled={busy} className={secondaryButton}>Save note</button></div>
             </section>
 
-            <section className="rounded-xl border border-[var(--hexa-border)] p-5">
+            <section className="rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 sm:p-5">
               <h3 className="font-semibold">Timeline</h3>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                {selected.timeline.map((event) => (
-                  <div key={event._id} className="rounded-xl bg-purple-500/[0.035] p-3">
+              <div className="mt-4 space-y-3">
+                {!selected.timeline?.length && <p className="text-sm text-[var(--hexa-muted)]">No activity yet.</p>}
+                {(selected.timeline || []).map((event) => (
+                  <div key={event._id} className="border-l-2 border-purple-500/40 pl-4 py-2">
                     <p className="text-sm font-medium">{event.event}</p>
                     <p className="mt-1 text-xs text-[var(--hexa-muted)]">{new Date(event.createdAt).toLocaleString()}</p>
                   </div>
                 ))}
               </div>
             </section>
+            </>}
+            </motion.div>
           </div>
         )}
       </Modal>
@@ -1675,9 +1652,9 @@ export default function AdminOrders() {
             </div>
 
             {/* Printable Content Area */}
-            <div id="printable-invoice" className="p-6 bg-white text-gray-900 rounded-xl space-y-6 shadow-sm border border-gray-200">
+            <div id="printable-invoice" className="space-y-6 rounded-xl border border-gray-200 bg-white p-4 text-gray-900 sm:p-8">
               {/* Header */}
-              <div className="flex justify-between items-start border-b border-gray-200 pb-5">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-5">
                 <div className="flex items-center gap-3">
                   <BrandLogo variant="icon" size="lg" />
                   <div>
@@ -1690,22 +1667,22 @@ export default function AdminOrders() {
                   <h3 className="text-lg font-bold text-gray-800">INVOICE</h3>
                   <p className="font-mono text-xs font-semibold text-purple-600 mt-0.5">#{invoiceOrder.orderNumber}</p>
                   <p className="text-xs text-gray-500 mt-1">Date: {new Date(invoiceOrder.createdAt).toLocaleDateString()}</p>
-                  <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800">
+                  <div className={`mt-2 inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold ${invoiceOrder.payment?.status === 'verified' ? 'bg-emerald-100 text-emerald-800' : ['rejected', 'refunded'].includes(invoiceOrder.payment?.status) ? 'bg-gray-100 text-gray-800' : 'bg-amber-100 text-amber-800'}`}>
                     Payment: {invoiceOrder.payment?.status || 'unpaid'}
                   </div>
                 </div>
               </div>
 
               {/* Bill To & Payment Info */}
-              <div className="grid grid-cols-2 gap-6 text-xs border-b border-gray-200 pb-5">
+              <div className="grid gap-4 border-b border-gray-200 pb-5 text-xs sm:grid-cols-2">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Billed To:</p>
                   <p className="font-bold text-sm text-gray-800 mt-1">{invoiceOrder.customer?.name || 'Customer'}</p>
                   <p className="text-gray-600">{invoiceOrder.customer?.email}</p>
                   {invoiceOrder.customer?.phone && <p className="text-gray-600">Phone: {invoiceOrder.customer?.phone}</p>}
                 </div>
-                <div className="text-right">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Payment Details:</p>
+                <div className="sm:text-right">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Payment Details:</p>
                   <p className="font-semibold text-gray-800 mt-1">Method: {invoiceOrder.payment?.methodName || 'Online'}</p>
                   {invoiceOrder.payment?.transactionId && (
                     <p className="font-mono text-gray-600">TrxID: {invoiceOrder.payment.transactionId}</p>
@@ -1820,4 +1797,34 @@ function Info({ label, value, node }) {
       {node || <p className="mt-2 whitespace-pre-line text-sm leading-6 text-[var(--hexa-text-soft)]">{value}</p>}
     </div>
   )
+}
+
+
+const orderInput = 'hexa-input !w-full !min-h-[42px] !rounded-xl !text-sm focus-visible:!outline-none focus-visible:!ring-2 focus-visible:!ring-purple-500/40 disabled:opacity-60'
+const secondaryButton = 'inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--hexa-text)] transition-colors hover:border-purple-500/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/50 disabled:cursor-not-allowed disabled:opacity-50'
+const money = value => `৳${Number(value || 0).toLocaleString('en-BD', { maximumFractionDigits: 2 })}`
+const humanize = value => String(value || '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
+function orderDate(value) {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('en-BD', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+function csvCell(value) {
+  let text = String(value ?? '')
+  if (typeof value === 'string' && /^[\s]*[=+@-]|^[\t\r\n]/.test(text)) text = "'" + text
+  return `"${text.replace(/"/g, '""')}"`
+}
+function OrderMetric({ icon, label, value, loading, error, tone = 'purple' }) {
+  const colors = { purple: 'bg-purple-500/10 text-purple-400', amber: 'bg-amber-500/10 text-amber-400', emerald: 'bg-emerald-500/10 text-emerald-400' }
+  return <div className="min-w-0 rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 sm:p-5"><div className="flex items-center justify-between gap-2"><p className="text-xs font-medium text-[var(--hexa-muted)]">{label}</p><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${colors[tone]}`}><HugeiconsIcon icon={icon} size={18}/></span></div>{loading ? <div className="mt-3 h-7 w-24 rounded-lg bg-[var(--hexa-border)] motion-safe:animate-pulse"/> : <p className="mt-2 break-words text-2xl font-semibold tracking-tight tabular-nums text-[var(--hexa-text)]">{error ? '—' : value}</p>}</div>
+}
+function OrderEmpty({ icon, title, description, action }) {
+  return <div className="flex flex-col items-center gap-3 px-5 py-14 text-center"><span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] text-[var(--hexa-muted)]"><HugeiconsIcon icon={icon} size={22}/></span><div><h3 className="text-sm font-semibold text-[var(--hexa-text)]">{title}</h3><p className="mt-1 text-xs text-[var(--hexa-muted)]">{description}</p></div>{action}</div>
+}
+function OrderActions({ order, inspect, openInvoice, inspecting, invoiceLoading }) {
+  return <div className="flex items-center gap-2"><button type="button" onClick={() => inspect(order._id)} disabled={Boolean(inspecting)} title="Inspect order" aria-label={`Inspect order ${order.orderNumber}`} className={secondaryButton}><HugeiconsIcon icon={ViewIcon} size={15}/><span className="md:hidden">{inspecting === order._id ? 'Opening…' : 'Inspect'}</span>{inspecting === order._id && <span className="hidden md:inline">…</span>}</button><button type="button" onClick={() => openInvoice(order)} disabled={invoiceLoading} title="View invoice" aria-label={`Invoice ${order.orderNumber}`} className={secondaryButton}><HugeiconsIcon icon={Invoice01Icon} size={15}/><span className="md:hidden">Invoice</span></button></div>
+}
+function SecretInput({ value, onChange }) {
+  const [visible, setVisible] = useState(false)
+  return <div className="relative"><input required aria-label="Password" autoComplete="off" type={visible ? 'text' : 'password'} value={value} onChange={event => onChange(event.target.value)} className={`${orderInput} !pr-16`} /><button type="button" aria-label={visible ? 'Hide password' : 'Show password'} aria-pressed={visible} onClick={() => setVisible(v => !v)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1.5 text-xs font-medium text-[var(--hexa-muted)] hover:text-[var(--hexa-text)]">{visible ? 'Hide' : 'Show'}</button></div>
 }

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Coins01Icon,
@@ -22,7 +23,6 @@ import {
 } from '@hugeicons/core-free-icons'
 import { adminDelete, adminGet, adminPost, adminPut } from '../../api/admin.api'
 import { apiErrorMessage } from '../../api/client'
-import AdminPageHeader from '../../components/AdminPageHeader'
 import Modal from '../../components/Modal'
 import ImageUploader from '../../components/ImageUploader'
 import StatusBadge from '../../components/StatusBadge'
@@ -113,6 +113,15 @@ export default function AdminProducts() {
   const [filterStatus, setFilterStatus] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [view, setView] = useState('table')
+  const [appliedQuery, setAppliedQuery] = useState('')
+  const [opening, setOpening] = useState(null)
+  const requestId = useRef(0)
+  const editorLock = useRef(false)
+  const saveLock = useRef(false)
+  const reduceMotion = useReducedMotion()
   const [deleteModal, setDeleteModal] = useState({
     open: false,
     product: null,
@@ -125,12 +134,14 @@ export default function AdminProducts() {
     cursor = null,
     direction = 'next',
     currentLimit = limit,
-    query = searchQuery,
+    query = appliedQuery,
     cat = filterCategory,
     type = filterType,
     status = filterStatus
   ) => {
+    const id = ++requestId.current
     setLoading(true)
+    setLoadError('')
     const params = { limit: currentLimit }
     if (cursor) {
       params.cursor = cursor
@@ -143,37 +154,46 @@ export default function AdminProducts() {
 
     return Promise.all([adminGet('/products', params), adminGet('/categories')])
       .then(([p, c]) => {
+        if (id !== requestId.current) return
         setItems(p.data || [])
         setMeta(p.meta || {})
         setCategories(c.data || [])
       })
       .catch((error) => {
-        notify(apiErrorMessage(error, 'Unable to load products'), 'error')
+        if (id !== requestId.current) return
+        const message = apiErrorMessage(error, 'Unable to load products')
+        setLoadError(message)
+        notify(message, 'error')
       })
-      .finally(() => setLoading(false))
+      .finally(() => { if (id === requestId.current) setLoading(false) })
   }
+
+  // Debounce search and let the API filter the complete catalog, not just a page.
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedQuery(searchQuery.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
 
   useEffect(() => {
-    load(null, 'next', limit, searchQuery, filterCategory, filterType, filterStatus).catch(() => {})
+    load(null, 'next', limit, appliedQuery, filterCategory, filterType, filterStatus)
+    return () => { requestId.current += 1 }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterCategory, filterType, filterStatus])
+  }, [filterCategory, filterType, filterStatus, appliedQuery, limit])
 
-  const handleNext = (nextCursor) => {
-    load(nextCursor, 'next', limit, searchQuery, filterCategory, filterType, filterStatus)
-  }
-
-  const handlePrev = (prevCursor) => {
-    load(prevCursor, 'prev', limit, searchQuery, filterCategory, filterType, filterStatus)
-  }
-
-  const handleLimitChange = (newLimit) => {
-    setLimit(newLimit)
-    load(null, 'next', newLimit, searchQuery, filterCategory, filterType, filterStatus)
-  }
-
+  const handleNext = (cursor) => { if (!loading && cursor) load(cursor, 'next') }
+  const handlePrev = (cursor) => { if (!loading && cursor) load(cursor, 'prev') }
+  const handleLimitChange = (newLimit) => setLimit(Number(newLimit))
   const handleSearchSubmit = (e) => {
-    if (e) e.preventDefault()
-    load(null, 'next', limit, searchQuery, filterCategory, filterType, filterStatus)
+    e.preventDefault()
+    if (appliedQuery === searchQuery.trim()) load()
+    else setAppliedQuery(searchQuery.trim())
+  }
+  const clearFilters = () => {
+    setSearchQuery('')
+    setAppliedQuery('')
+    setFilterCategory('')
+    setFilterType('')
+    setFilterStatus('')
   }
 
   const handleDeleteProduct = async () => {
@@ -190,7 +210,7 @@ export default function AdminProducts() {
       if (editing === deleteModal.product._id) {
         setModal(false)
       }
-      load(null, 'next', limit, searchQuery, filterCategory, filterType, filterStatus)
+      load()
     } catch (err) {
       notify(apiErrorMessage(err), 'error')
       setDeleteModal((prev) => ({ ...prev, loading: false }))
@@ -198,6 +218,7 @@ export default function AdminProducts() {
   }
 
   const openNew = () => {
+    if (editorLock.current) return
     setEditing(null)
     setForm(blank())
     setActiveTab('general')
@@ -205,6 +226,9 @@ export default function AdminProducts() {
   }
 
   const openEdit = async (id) => {
+    if (editorLock.current) return
+    editorLock.current = true
+    setOpening(id)
     try {
       const r = await adminGet(`/products/${id}`)
       const p = r.data
@@ -260,10 +284,16 @@ export default function AdminProducts() {
       setModal(true)
     } catch (e) {
       notify(apiErrorMessage(e), 'error')
+    } finally {
+      editorLock.current = false
+      setOpening(null)
     }
   }
 
   const openDuplicate = async (id) => {
+    if (editorLock.current) return
+    editorLock.current = true
+    setOpening(id)
     try {
       const r = await adminGet(`/products/${id}`)
       const p = r.data
@@ -324,6 +354,9 @@ export default function AdminProducts() {
       notify(`Duplicated template from "${p.name}". Edit details and save to create copy.`, 'info')
     } catch (e) {
       notify(apiErrorMessage(e), 'error')
+    } finally {
+      editorLock.current = false
+      setOpening(null)
     }
   }
 
@@ -392,15 +425,20 @@ export default function AdminProducts() {
   const save = async (e) => {
     e.preventDefault()
 
+    if (saveLock.current) return
     if (!form.name.trim()) {
+      setActiveTab('general')
       notify('Product name is required', 'error')
       return
     }
     if (!form.category) {
+      setActiveTab('general')
       notify('Please select a category', 'error')
       return
     }
 
+    saveLock.current = true
+    setSaving(true)
     try {
       const baseRegPrice = form.variants.length > 0
         ? Number(form.variants[0].regularPrice || 0)
@@ -420,8 +458,8 @@ export default function AdminProducts() {
         salePrice: baseSalePrice,
         purchasePrice: basePurchasePrice,
         costPrice: basePurchasePrice,
-        stock: Number(form.stock || 100),
-        lowStockThreshold: Number(form.lowStockThreshold || 5),
+        stock: Number(form.stock === '' ? 100 : (form.stock ?? 100)),
+        lowStockThreshold: Number(form.lowStockThreshold === '' ? 5 : (form.lowStockThreshold ?? 5)),
         customFields: form.customFields || [],
         variants: (form.variants || []).map((v, idx) => {
           const vCost = Number(v.purchasePrice ?? v.costPrice ?? 0)
@@ -452,368 +490,158 @@ export default function AdminProducts() {
       load()
     } catch (error) {
       notify(apiErrorMessage(error), 'error')
+    } finally {
+      saveLock.current = false
+      setSaving(false)
     }
   }
 
-  const archive = async (id) => {
-    if (!confirm('Archive this product? (Existing order history remains intact)')) return
-    try {
-      await adminDelete(`/products/${id}`)
-      notify('Product archived')
-      load()
-    } catch (e) {
-      notify(apiErrorMessage(e), 'error')
-    }
-  }
-
-  // Filtered Products
-  const filteredProducts = useMemo(() => {
-    return items.filter((p) => {
-      if (filterType && p.productType !== filterType && !(filterType === 'game_topup' && p.productType === 'game')) {
-        return false
-      }
-      if (filterCategory && (p.category?._id || p.category) !== filterCategory) {
-        return false
-      }
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase()
-        const nameMatch = p.name?.toLowerCase().includes(query)
-        const brandMatch = p.brand?.toLowerCase().includes(query)
-        const slugMatch = p.slug?.toLowerCase().includes(query)
-        if (!nameMatch && !brandMatch && !slugMatch) return false
-      }
-      return true
-    })
-  }, [items, filterType, filterCategory, searchQuery])
+  const stats = useMemo(() => ({
+    total: items.length,
+    active: items.filter(p => p.status === 'active').length,
+    low: items.filter(p => stockInfo(p).low && p.status === 'active').length,
+    featured: items.filter(p => p.featured).length,
+  }), [items])
+  const hasFilters = Boolean(searchQuery || filterCategory || filterType || filterStatus)
+  const onStock = (product) => setStockEntryModal({ open: true, product, variantId: null })
+  const onDelete = (product) => setDeleteModal({ open: true, product, deleteMode: 'archive', loading: false })
+  const actions = { onStock, onDelete, onEdit: openEdit, onDuplicate: openDuplicate, opening }
+  const tabs = [
+    { id: 'general', label: 'Overview', desc: 'Identity & pricing', icon: Settings02Icon },
+    { id: 'variants', label: 'Variants', desc: `${form.variants.length} configured`, icon: Layers01Icon },
+    { id: 'fields', label: 'Customer fields', desc: `${form.customFields.length} configured`, icon: GameController01Icon },
+    { id: 'fulfillment', label: 'Fulfillment', desc: 'Delivery & inventory', icon: DeliveryTruck01Icon },
+    { id: 'media', label: 'Media & SEO', desc: 'Images & visibility', icon: Image01Icon },
+    { id: 'guide_faqs', label: 'FAQs & guide', desc: 'Customer support', icon: HelpCircleIcon },
+  ]
+  const tabIndex = tabs.findIndex(t => t.id === activeTab)
 
   return (
     <>
-      <AdminPageHeader
-        title="Products & Digital Catalog"
-        description="Create and manage multi-type digital products: Subscriptions, Game Top-ups, Game Keys, Software Licenses, Gift Cards, and Accounts."
-        action={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={exportCatalogCsv}
-              className="flex items-center gap-2 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] px-3.5 py-2.5 text-xs font-bold text-[var(--hexa-text)] hover:border-purple-500/30 transition cursor-pointer"
-              title="Export catalog to CSV"
-            >
-              <HugeiconsIcon icon={Copy01Icon} size={15} /> Export Catalog CSV
-            </button>
-            <button
-              onClick={() => setStockEntryModal({ open: true, product: null, variantId: null })}
-              className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-400 hover:bg-emerald-500/20 transition cursor-pointer"
-            >
-              <HugeiconsIcon icon={Coins01Icon} size={15} /> Quick Stock Entry
-            </button>
-            <button onClick={openNew} className="hexa-btn">
-              <HugeiconsIcon icon={PlusSignIcon} size={15} /> Add Product / Service
-            </button>
+      <motion.section initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="min-w-0 space-y-6 pb-6 text-[var(--hexa-text)]">
+        <header className="relative overflow-hidden rounded-3xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-5 sm:p-7">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-28 h-72 w-72 rounded-full bg-violet-500/10 blur-3xl" />
+          <div className="relative flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+            <div className="max-w-xl">
+              <div className="mb-4 flex items-center gap-2 text-xs font-semibold text-[var(--hexa-muted)]"><span className="flex h-8 w-8 items-center justify-center rounded-xl border border-violet-500/20 bg-violet-500/10 text-violet-500"><HugeiconsIcon icon={PackageIcon} size={17} /></span> Commerce <span className="opacity-50">/</span> Catalog</div>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Product catalog<span className="text-violet-500">.</span></h1>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--hexa-muted)]">Manage digital products, pricing, inventory and fulfillment from one workspace.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={exportCatalogCsv} disabled={loading || !!loadError || !items.length} className="hexa-btn-secondary disabled:opacity-40" title="Export the current page"><HugeiconsIcon icon={Copy01Icon} size={16} /> Export CSV</button>
+              <button type="button" onClick={() => onStock(null)} disabled={loading || !!loadError} className="hexa-btn-secondary disabled:opacity-40"><HugeiconsIcon icon={Coins01Icon} size={16} /> Stock entry</button>
+              <motion.button type="button" whileTap={reduceMotion ? undefined : { scale: 0.98 }} onClick={openNew} disabled={!!opening} className="hexa-btn disabled:opacity-50"><HugeiconsIcon icon={PlusSignIcon} size={18} /> Add product</motion.button>
+            </div>
           </div>
-        }
-      />
+        </header>
 
-      {/* Filter and Search Bar */}
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <HugeiconsIcon icon={Search01Icon} size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--hexa-muted)]" />
-          <input
-            className="hexa-input !pl-11"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by title, brand, or slug..."
-          />
+        <div>
+          <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-sm font-semibold">Catalog overview</h2><span className="text-xs text-[var(--hexa-muted)]">Current page only</span></div>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Metric label="Products" value={stats.total} icon={PackageIcon} note="Items on this page" loading={loading || !!loadError} />
+            <Metric label="Active listings" value={stats.active} icon={Shield01Icon} note="Active on this page" loading={loading || !!loadError} tone="emerald" />
+            <Metric label="Low stock" value={stats.low} icon={Layers01Icon} note="Active · at or below threshold" loading={loading || !!loadError} tone="amber" />
+            <Metric label="Featured" value={stats.featured} icon={GiftIcon} note="Marked for promotion" loading={loading || !!loadError} tone="violet" />
+          </div>
         </div>
 
-        <select
-          className="hexa-input sm:w-48"
-          value={filterCategory}
-          onChange={(e) => setFilterCategory(e.target.value)}
-        >
-          <option value="">All Categories</option>
-          {categories
-            .filter((c) => c.status !== 'archived')
-            .map((c) => (
-              <option key={c._id} value={c._id}>
-                {c.name}
-              </option>
-            ))}
-        </select>
+        <div className="overflow-hidden rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)]" aria-busy={loading}>
+          <div className="space-y-4 border-b border-[var(--hexa-border)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 className="text-base font-semibold tracking-tight">All products</h2><p aria-live="polite" className="mt-1 text-xs text-[var(--hexa-muted)]">{loading ? 'Loading catalog…' : loadError ? 'Unable to load catalog' : `${items.length} products on this page`}{opening ? ' · Opening editor…' : ''}</p></div>
+              <div className="hidden items-center gap-1 rounded-xl border border-[var(--hexa-border)] p-1 md:flex" aria-label="Catalog view">
+                {[{ id: 'table', label: 'Table', icon: Layers01Icon }, { id: 'grid', label: 'Cards', icon: PackageIcon }].map(v => <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => setView(v.id)} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${view === v.id ? 'bg-violet-500/10 text-violet-500' : 'text-[var(--hexa-muted)] hover:text-[var(--hexa-text)]'}`}><HugeiconsIcon icon={v.icon} size={15} />{v.label}</button>)}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center">
+              <form onSubmit={handleSearchSubmit} className="relative min-w-0 flex-1">
+                <HugeiconsIcon icon={Search01Icon} size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--hexa-muted)]" />
+                <input aria-label="Search products" className="hexa-input !pl-10 !pr-16" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search products…" />
+                {searchQuery && <button type="button" onClick={() => { setSearchQuery(''); setAppliedQuery('') }} className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--hexa-muted)] hover:text-[var(--hexa-text)]" aria-label="Clear search">Clear</button>}
+              </form>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 xl:flex xl:items-center">
+                <select aria-label="Filter category" className="hexa-input xl:!w-40" value={filterCategory} onChange={e => setFilterCategory(e.target.value)}><option value="">All categories</option>{categories.filter(c => c.status !== 'archived').map(c => <option key={c._id} value={c._id}>{c.name}</option>)}</select>
+                <select aria-label="Filter product type" className="hexa-input xl:!w-44" value={filterType} onChange={e => setFilterType(e.target.value)}><option value="">All types</option>{PRODUCT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
+                <select aria-label="Filter status" className="hexa-input xl:!w-36" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="archived">Archived</option></select>
+              </div>
+              {hasFilters && <button type="button" onClick={clearFilters} className="shrink-0 self-start rounded-lg px-2 py-2 text-xs font-semibold text-violet-500 hover:bg-violet-500/10 xl:self-auto">Reset filters</button>}
+            </div>
+          </div>
 
-        <select
-          className="hexa-input sm:w-52"
-          value={filterType}
-          onChange={(e) => setFilterType(e.target.value)}
-        >
-          <option value="">All Product Types</option>
-          {PRODUCT_TYPES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="hexa-input sm:w-40"
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-        >
-          <option value="">All Statuses</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-          <option value="archived">Archived</option>
-        </select>
-      </div>
-
-      {/* Products Table */}
-      <div className="hexa-card overflow-x-auto">
-        <table className="w-full min-w-[960px] text-left text-sm">
-          <thead className="border-b border-[var(--hexa-border)] text-xs uppercase tracking-wider text-[var(--hexa-muted)]">
-            <tr>
-              {['Product / Service', 'Category', 'Type', 'Variants / Plans', 'Pricing & Margins', 'Stock Units', 'Status', 'Actions'].map((h) => (
-                <th key={h} className="px-5 py-4">{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {!loading && filteredProducts.length === 0 && (
-              <tr>
-                <td colSpan="8" className="px-5 py-12 text-center text-[var(--hexa-muted)]">
-                  No products found matching your search.
-                </td>
-              </tr>
-            )}
-            {filteredProducts.map((p) => {
-              const typeConfig = PRODUCT_TYPES.find((t) => t.value === p.productType) || PRODUCT_TYPES[PRODUCT_TYPES.length - 2]
-              const TypeIcon = typeConfig.icon
-              const variantCount = p.variants?.length || 0
-              const minPrice = variantCount > 0
-                ? Math.min(...p.variants.map((v) => Number(v.salePrice || v.regularPrice || 0)))
-                : Number(p.salePrice || p.regularPrice || 0)
-              const maxPrice = variantCount > 0
-                ? Math.max(...p.variants.map((v) => Number(v.salePrice || v.regularPrice || 0)))
-                : Number(p.salePrice || p.regularPrice || 0)
-
-              const hasVariants = variantCount > 0
-              const minCost = hasVariants
-                ? Math.min(...p.variants.map((v) => Number(v.purchasePrice ?? v.costPrice ?? 0)))
-                : Number(p.purchasePrice ?? p.costPrice ?? 0)
-              const maxCost = hasVariants
-                ? Math.max(...p.variants.map((v) => Number(v.purchasePrice ?? v.costPrice ?? 0)))
-                : Number(p.purchasePrice ?? p.costPrice ?? 0)
-              const minProfit = minPrice - minCost
-              const minMargin = minPrice > 0 ? Math.round((minProfit / minPrice) * 100) : 0
-
-              return (
-                <tr key={p._id} className="border-b border-[var(--hexa-border)] transition hover:bg-[var(--hexa-card)]/40">
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      {p.thumbnail?.url ? (
-                        <img src={p.thumbnail.url} alt="" className="h-10 w-12 rounded-lg object-cover" />
-                      ) : (
-                        <div className="h-10 w-12 rounded-lg bg-purple-500/10 flex items-center justify-center text-purple-400 font-bold">
-                          <HugeiconsIcon icon={TypeIcon} size={20} />
-                        </div>
-                      )}
-                      <div>
-                        <p className="font-bold text-[var(--hexa-text)]">{p.name}</p>
-                        <p className="text-xs text-[var(--hexa-muted)]">
-                          {p.brand && <span className="font-semibold text-purple-400 mr-1.5">{p.brand} ·</span>}
-                          /{p.slug}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-5 py-4 text-[var(--hexa-muted)] font-medium">
-                    {p.category?.name || '—'}
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/10 px-2.5 py-1 text-xs font-semibold text-purple-300">
-                      <HugeiconsIcon icon={TypeIcon} size={12} />
-                      <span>{typeConfig.badge}</span>
-                    </span>
-                  </td>
-                  <td className="px-5 py-4">
-                    <span className="font-semibold text-purple-300">
-                      {variantCount} {variantCount === 1 ? 'variant' : 'variants'}
-                    </span>
-                    {p.customFields?.length > 0 && (
-                      <span className="block text-[10px] text-[var(--hexa-muted)]">
-                        + {p.customFields.length} custom field{p.customFields.length === 1 ? '' : 's'}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-5 py-4">
-                    <p className="font-bold text-[var(--hexa-text)]">
-                      {minPrice === maxPrice ? (
-                        `৳${minPrice.toLocaleString()}`
-                      ) : (
-                        `৳${minPrice.toLocaleString()} – ৳${maxPrice.toLocaleString()}`
-                      )}
-                    </p>
-                    {maxCost > 0 ? (
-                      <p className="text-[11px] text-emerald-400 font-medium flex items-center gap-1 mt-0.5">
-                        <span>Cost: ৳{minCost === maxCost ? minCost.toLocaleString() : `${minCost.toLocaleString()}–${maxCost.toLocaleString()}`}</span>
-                        <span className="text-[var(--hexa-muted)]">·</span>
-                        <span className="font-semibold text-emerald-300">
-                          +{minProfit >= 0 ? `৳${minProfit.toLocaleString()}` : `-৳${Math.abs(minProfit).toLocaleString()}`} ({minMargin}%)
-                        </span>
-                      </p>
-                    ) : (
-                      <p className="text-[10px] text-[var(--hexa-muted)]">Cost not set</p>
-                    )}
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className={`inline-block h-2 w-2 rounded-full ${
-                            p.allowUnlimitedStock
-                              ? 'bg-blue-400'
-                              : (p.stock || 0) <= (p.lowStockThreshold || 5)
-                              ? 'bg-rose-400'
-                              : 'bg-emerald-400'
-                          }`} />
-                          <span className="font-bold text-xs text-[var(--hexa-text)]">
-                            {p.allowUnlimitedStock ? '∞ Unlimited' : `${Number(p.stock || 0).toLocaleString()} units`}
-                          </span>
-                        </div>
-                        <StatusBadge value={p.stockStatus || 'in_stock'} />
-                      </div>
-                      {!p.allowUnlimitedStock && (
-                        <button
-                          type="button"
-                          onClick={() => setStockEntryModal({ open: true, product: p, variantId: null })}
-                          className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-1.5 text-emerald-400 hover:bg-emerald-500/20 transition cursor-pointer"
-                          title="Quick Stock Entry / Cost Update"
-                        >
-                          <HugeiconsIcon icon={Coins01Icon} size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-5 py-4">
-                    <StatusBadge value={p.status} />
-                  </td>
-                  <td className="px-5 py-4">
-                    <div className="flex gap-2">
-                      {!p.allowUnlimitedStock && (
-                        <button
-                          onClick={() => setStockEntryModal({ open: true, product: p, variantId: null })}
-                          className="rounded-lg p-2 text-emerald-400 transition hover:bg-emerald-500/10 cursor-pointer"
-                          title="Stock Entry & Cost Adjustment"
-                        >
-                          <HugeiconsIcon icon={Coins01Icon} size={16} />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => openEdit(p._id)}
-                        className="rounded-lg p-2 text-purple-300 transition hover:bg-purple-500/10 cursor-pointer"
-                        title="Edit Product"
-                      >
-                        <HugeiconsIcon icon={Edit02Icon} size={16} />
-                      </button>
-                      <button
-                        onClick={() => openDuplicate(p._id)}
-                        className="rounded-lg p-2 text-indigo-400 transition hover:bg-indigo-500/10 cursor-pointer"
-                        title="Duplicate / Clone Product"
-                      >
-                        <HugeiconsIcon icon={Copy01Icon} size={16} />
-                      </button>
-                      <button
-                        onClick={() =>
-                          setDeleteModal({
-                            open: true,
-                            product: p,
-                            deleteMode: 'archive',
-                            loading: false,
-                          })
-                        }
-                        className="rounded-lg p-2 text-rose-400 transition hover:bg-rose-500/10 cursor-pointer"
-                        title="Delete or Archive Product"
-                      >
-                        <HugeiconsIcon icon={Delete02Icon} size={16} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-
-        <AdminCursorPagination
-          meta={meta}
-          onNext={handleNext}
-          onPrev={handlePrev}
-          limit={limit}
-          onLimitChange={handleLimitChange}
-          loading={loading}
-          pageSizeOptions={[15, 30, 50, 100]}
-        />
-      </div>
+          {loadError ? <CatalogEmpty icon={HelpCircleIcon} title="Could not load products" description={loadError} button="Try again" onClick={() => load()} /> : loading ? <CatalogSkeleton view={view} /> : !items.length ? <CatalogEmpty icon={PackageIcon} title={hasFilters ? 'No matching products' : 'Your catalog is empty'} description={hasFilters ? 'Try a different search or reset the selected filters.' : 'Create your first digital product to start building your catalog.'} button={hasFilters ? 'Reset filters' : 'Add product'} onClick={hasFilters ? clearFilters : openNew} /> : (
+            <motion.div initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.18 }}>
+              {view === 'table' && <div className="hidden overflow-x-auto md:block">
+                <table className="w-full min-w-[1020px] text-left text-sm">
+                  <thead className="border-b border-[var(--hexa-border)] bg-[var(--hexa-card)] text-[11px] font-medium uppercase tracking-wide text-[var(--hexa-muted)]"><tr>{['Product / service', 'Category & type', 'Plans', 'Pricing & profit', 'Inventory', 'Status', 'Actions'].map(h => <th scope="col" key={h} className="px-4 py-3.5 font-semibold">{h}</th>)}</tr></thead>
+                  <tbody className="divide-y divide-[var(--hexa-border)]">
+                    {items.map(p => <tr key={p._id} className="group transition-colors hover:bg-violet-500/[0.035]">
+                      <td className="px-4 py-4"><ProductIdentity product={p} onEdit={openEdit} disabled={!!opening} /></td>
+                      <td className="px-4 py-4"><CategoryType product={p} categories={categories} /></td>
+                      <td className="px-4 py-4"><PlanInfo product={p} /></td>
+                      <td className="px-4 py-4"><PriceInfo product={p} /></td>
+                      <td className="px-4 py-4"><InventoryInfo product={p} /></td>
+                      <td className="px-4 py-4"><StatusBadge value={p.status} /></td>
+                      <td className="px-4 py-4"><ProductActions product={p} {...actions} /></td>
+                    </tr>)}
+                  </tbody>
+                </table>
+              </div>}
+              <div className={`${view === 'table' ? 'md:hidden' : ''} grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 2xl:grid-cols-3`}>
+                {items.map(p => <article key={p._id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 transition-colors hover:border-violet-500/40">
+                  <div className="flex items-start justify-between gap-2"><ProductIdentity product={p} onEdit={openEdit} disabled={!!opening} /><StatusBadge value={p.status} /></div>
+                  <div className="flex items-start justify-between gap-3"><CategoryType product={p} categories={categories} /><PlanInfo product={p} /></div>
+                  <div className="grid grid-cols-2 gap-3 border-t border-[var(--hexa-border)] pt-3"><div><p className="mb-1 text-[11px] text-[var(--hexa-muted)]">Pricing</p><PriceInfo product={p} /></div><div><p className="mb-1 text-[11px] text-[var(--hexa-muted)]">Inventory</p><InventoryInfo product={p} /></div></div>
+                  <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--hexa-border)] pt-3"><span className="text-xs text-[var(--hexa-muted)]">Manage product</span><ProductActions product={p} {...actions} /></div>
+                </article>)}
+              </div>
+            </motion.div>
+          )}
+          {!loadError && <div className="border-t border-[var(--hexa-border)]"><AdminCursorPagination meta={meta} onNext={handleNext} onPrev={handlePrev} limit={limit} onLimitChange={handleLimitChange} loading={loading} pageSizeOptions={[15, 30, 50, 100]} /></div>}
+        </div>
+      </motion.section>
 
       {/* Main Product Add/Edit Modal with Tabs */}
       <Modal
         open={modal}
-        onClose={() => setModal(false)}
+        onClose={() => !saving && setModal(false)}
         title={editing ? `Edit Product: ${form.name || 'Product'}` : 'Create New Digital Product'}
-        maxWidth="max-w-5xl"
+        maxWidth="max-w-6xl"
       >
-        <form onSubmit={save} className="space-y-6">
-          {/* Navigation Tabs */}
-          <div className="flex flex-wrap gap-2 border-b border-[var(--hexa-border)] pb-3">
-            {[
-              { id: 'general', label: '1. Basic Info', icon: Settings02Icon },
-              { id: 'variants', label: `2. Variants & Pricing (${form.variants.length})`, icon: Layers01Icon },
-              { id: 'fields', label: `3. Customer Fields (${form.customFields.length})`, icon: GameController01Icon },
-              { id: 'fulfillment', label: '4. Fulfillment & Stock', icon: DeliveryTruck01Icon },
-              { id: 'media', label: '5. Media & SEO', icon: Image01Icon },
-              { id: 'guide_faqs', label: `6. FAQs & Guide (${(form.faqs?.length || 0) + (form.guide?.steps?.length || 0)})`, icon: HelpCircleIcon },
-            ].map((tab) => {
-              const Icon = tab.icon
-              const isActive = activeTab === tab.id
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                    isActive
-                      ? 'border border-purple-500 bg-purple-500/20 text-purple-300 shadow-sm'
-                      : 'border border-[var(--hexa-border)] bg-[var(--hexa-card)] text-[var(--hexa-muted)] hover:text-[var(--hexa-text)]'
-                  }`}
-                >
-                  <HugeiconsIcon icon={Icon} size={14} className="shrink-0" />
-                  <span>{tab.label}</span>
-                </button>
-              )
-            })}
+        <form onSubmit={save} className="space-y-5">
+          <div className="rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3"><ProductThumbnail product={form} /><div><p className="text-xs font-medium text-violet-500">{editing ? 'Editing catalog item' : 'New catalog item'}</p><h3 className="mt-0.5 text-sm font-semibold text-[var(--hexa-text)]">{form.name || 'Untitled product'}</h3></div></div>
+              <div className="text-right"><p className="text-xs font-semibold text-[var(--hexa-text)]">Section {tabIndex + 1} of {tabs.length}</p><p className="mt-0.5 text-xs text-[var(--hexa-muted)]">{tabs[tabIndex]?.desc}</p></div>
+            </div>
+            <div className="mt-4 flex gap-1.5" aria-hidden="true">{tabs.map((t,i) => <div key={t.id} className={`h-1 flex-1 rounded-full transition-colors ${i === tabIndex ? 'bg-violet-500' : 'bg-[var(--hexa-border)]'}`} />)}</div>
           </div>
-
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" aria-label="Product editor sections">
+            {tabs.map(tab => <button key={tab.id} type="button" aria-pressed={activeTab === tab.id} disabled={saving} onClick={() => setActiveTab(tab.id)} className={`relative flex min-w-0 flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors disabled:opacity-50 ${activeTab === tab.id ? 'border-violet-500/50 bg-violet-500/10 text-violet-500' : 'border-[var(--hexa-border)] text-[var(--hexa-muted)] hover:border-violet-500/30 hover:text-[var(--hexa-text)]'}`}><HugeiconsIcon icon={tab.icon} size={18} /><span className="text-xs font-semibold">{tab.label}</span><span className="text-[10px] leading-tight text-[var(--hexa-muted)]">{tab.desc}</span></button>)}
+          </div>
+          <fieldset disabled={saving} className="min-w-0 border-0 p-0 disabled:opacity-75">
+          <motion.div key={activeTab} initial={reduceMotion ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-4 sm:p-5">
+            <div className="mb-5 border-b border-[var(--hexa-border)] pb-4"><h3 className="text-base font-semibold text-[var(--hexa-text)]">{tabs[tabIndex]?.label}</h3><p className="mt-1 text-xs text-[var(--hexa-muted)]">{tabs[tabIndex]?.desc}</p></div>
           {/* TAB 1: General Info */}
           {activeTab === 'general' && (
             <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Product / Service Title *">
+                <Field label="Product name *">
                   <input
                     required
-                    className="hexa-input"
+                    className="hexa-input !text-sm"
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="e.g. Netflix Subscription or Mobile Legends Diamonds"
                   />
                 </Field>
 
                 <Field label="Category *">
                   <select
                     required
-                    className="hexa-input"
+                    className="hexa-input !text-sm"
                     value={form.category}
                     onChange={(e) => setForm({ ...form, category: e.target.value })}
                   >
-                    <option value="">Choose Category...</option>
+                    <option value="">Select category</option>
                     {categories
                       .filter((c) => c.status !== 'archived')
                       .map((c) => (
@@ -828,7 +656,7 @@ export default function AdminProducts() {
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field label="Product Type *">
                   <select
-                    className="hexa-input"
+                    className="hexa-input !text-sm"
                     value={form.productType}
                     onChange={(e) => setForm({ ...form, productType: e.target.value })}
                   >
@@ -840,24 +668,23 @@ export default function AdminProducts() {
                   </select>
                 </Field>
 
-                <Field label="Brand / Publisher / Studio">
+                <Field label="Brand">
                   <input
-                    className="hexa-input"
+                    className="hexa-input !text-sm"
                     value={form.brand}
                     onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                    placeholder="e.g. Netflix, Moonton, Riot, Microsoft"
                   />
                 </Field>
 
-                <Field label="Catalog Status">
+                <Field label="Status">
                   <select
-                    className="hexa-input"
+                    className="hexa-input !text-sm"
                     value={form.status}
                     onChange={(e) => setForm({ ...form, status: e.target.value })}
                   >
                     {['active', 'inactive', 'archived'].map((v) => (
                       <option key={v} value={v}>
-                        {v}
+                        {v.charAt(0).toUpperCase() + v.slice(1)}
                       </option>
                     ))}
                   </select>
@@ -865,46 +692,44 @@ export default function AdminProducts() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Custom Slug / URL Identifier (Optional)">
+                <Field label="URL slug (optional)">
                   <input
-                    className="hexa-input font-mono text-xs"
+                    className="hexa-input !text-sm"
                     value={form.slug}
                     onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                    placeholder="auto-generated from product title if left blank"
+                    placeholder="Auto-generated if empty"
                   />
                 </Field>
 
-                <Field label="Display Sort Order">
+                <Field label="Sort order">
                   <input
                     type="number"
                     min="0"
-                    className="hexa-input text-xs"
+                    className="hexa-input !text-sm"
                     value={form.sortOrder}
                     onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })}
-                    placeholder="0 = highest priority"
                   />
                 </Field>
               </div>
 
-              <Field label="Short Tagline / Teaser">
+              <Field label="Short description">
                 <input
-                  className="hexa-input text-xs"
+                  className="hexa-input !text-sm"
                   value={form.shortDescription}
                   onChange={(e) => setForm({ ...form, shortDescription: e.target.value })}
-                  placeholder="Instant verified top-up within 5-10 minutes directly to your account."
                 />
               </Field>
 
               {/* Base Pricing, Purchase Cost & Profit Margin */}
-              <div className="rounded-2xl border border-purple-500/20 bg-purple-500/[0.04] p-4 space-y-3">
+              <div className="rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 sm:p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/20 text-purple-300">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-500/20 text-violet-500">
                       <HugeiconsIcon icon={Coins01Icon} size={15} />
                     </span>
                     <div>
-                      <h4 className="text-xs font-bold text-[var(--hexa-text)]">Base Pricing & Profit Margin (Single Product / Fallback)</h4>
-                      <p className="text-[11px] text-[var(--hexa-muted)]">Set sourcing cost and selling prices to monitor earnings</p>
+                      <h4 className="text-xs font-bold text-[var(--hexa-text)]">Base pricing & margin</h4>
+                      <p className="text-[11px] text-[var(--hexa-muted)]">Pricing for products without variants.</p>
                     </div>
                   </div>
                   {Number(form.salePrice || form.regularPrice || 0) > 0 && (
@@ -922,39 +747,36 @@ export default function AdminProducts() {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3 pt-1">
-                  <Field label="Purchase / Buy Cost (৳)">
+                  <Field label="Purchase cost (৳)">
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      className="hexa-input text-xs font-medium"
+                      className="hexa-input !text-sm"
                       value={form.purchasePrice}
                       onChange={(e) => setForm({ ...form, purchasePrice: Number(e.target.value) })}
-                      placeholder="0"
                     />
                   </Field>
 
-                  <Field label="Regular / List Price (৳)">
+                  <Field label="Regular price (৳)">
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      className="hexa-input text-xs font-medium"
+                      className="hexa-input !text-sm"
                       value={form.regularPrice}
                       onChange={(e) => setForm({ ...form, regularPrice: Number(e.target.value) })}
-                      placeholder="0"
                     />
                   </Field>
 
-                  <Field label="Sale / Selling Price (৳)">
+                  <Field label="Sale price (৳)">
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      className="hexa-input text-xs font-bold text-purple-300"
+                      className="hexa-input !text-sm font-semibold"
                       value={form.salePrice}
                       onChange={(e) => setForm({ ...form, salePrice: Number(e.target.value) })}
-                      placeholder="0"
                     />
                   </Field>
                 </div>
@@ -966,29 +788,29 @@ export default function AdminProducts() {
                 )}
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3 pt-2">
-                <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <div className="grid gap-3 sm:grid-cols-3 pt-2">
+                <label className="flex items-center gap-2.5 rounded-xl border border-[var(--hexa-border)] p-3 text-xs font-semibold cursor-pointer transition hover:border-violet-500/30">
                   <input
                     type="checkbox"
-                    className="accent-purple-600 rounded"
+                    className="accent-violet-600 rounded"
                     checked={form.featured}
                     onChange={(e) => setForm({ ...form, featured: e.target.checked })}
                   />
                   <span>Show as Featured on Home</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <label className="flex items-center gap-2.5 rounded-xl border border-[var(--hexa-border)] p-3 text-xs font-semibold cursor-pointer transition hover:border-violet-500/30">
                   <input
                     type="checkbox"
-                    className="accent-purple-600 rounded"
+                    className="accent-violet-600 rounded"
                     checked={form.popular}
                     onChange={(e) => setForm({ ...form, popular: e.target.checked })}
                   />
                   <span>Mark as Popular / Bestseller</span>
                 </label>
-                <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                <label className="flex items-center gap-2.5 rounded-xl border border-[var(--hexa-border)] p-3 text-xs font-semibold cursor-pointer transition hover:border-violet-500/30">
                   <input
                     type="checkbox"
-                    className="accent-purple-600 rounded"
+                    className="accent-violet-600 rounded"
                     checked={form.newArrival}
                     onChange={(e) => setForm({ ...form, newArrival: e.target.checked })}
                   />
@@ -1030,14 +852,14 @@ export default function AdminProducts() {
                     key={f.value}
                     className={`flex items-start gap-3 rounded-2xl border p-4 cursor-pointer transition ${
                       form.fulfillmentType === f.value
-                        ? 'border-purple-500 bg-purple-500/10 text-white shadow-sm'
-                        : 'border-[var(--hexa-border)] bg-[var(--hexa-card)] text-[var(--hexa-muted)] hover:border-purple-500/30'
+                        ? 'border-violet-500 bg-violet-500/10 text-white shadow-sm'
+                        : 'border-[var(--hexa-border)] bg-[var(--hexa-card)] text-[var(--hexa-muted)] hover:border-violet-500/30'
                     }`}
                   >
                     <input
                       type="radio"
                       name="fulfillmentType"
-                      className="accent-purple-600 mt-1"
+                      className="accent-violet-600 mt-1"
                       checked={form.fulfillmentType === f.value}
                       onChange={() => setForm({ ...form, fulfillmentType: f.value })}
                     />
@@ -1051,12 +873,12 @@ export default function AdminProducts() {
 
               {/* Provider Config for API Top-Up */}
               {form.fulfillmentType === 'api_topup' && (
-                <div className="rounded-2xl border border-purple-500/30 bg-purple-500/[0.04] p-4 space-y-3">
-                  <h4 className="text-xs font-bold text-purple-300">Third-Party API Top-Up Adapter Settings</h4>
+                <div className="rounded-2xl border border-violet-500/30 bg-violet-500/[0.04] p-4 space-y-3">
+                  <h4 className="text-xs font-bold text-violet-500">Third-Party API Top-Up Adapter Settings</h4>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label="Provider Adapter">
                       <select
-                        className="hexa-input text-xs"
+                        className="hexa-input !text-sm"
                         value={form.fulfillmentConfig?.provider || 'default'}
                         onChange={(e) =>
                           setForm({
@@ -1071,9 +893,9 @@ export default function AdminProducts() {
                         <option value="lapakgaming">Lapakgaming API Adapter</option>
                       </select>
                     </Field>
-                    <Field label="Provider Service Code / Product SKU">
+                    <Field label="Service code / SKU">
                       <input
-                        className="hexa-input text-xs font-mono"
+                        className="hexa-input !text-sm"
                         value={form.fulfillmentConfig?.serviceCode || ''}
                         onChange={(e) =>
                           setForm({
@@ -1081,7 +903,6 @@ export default function AdminProducts() {
                             fulfillmentConfig: { ...form.fulfillmentConfig, serviceCode: e.target.value },
                           })
                         }
-                        placeholder="e.g. MLBB_GLOBAL_DIAMONDS"
                       />
                     </Field>
                   </div>
@@ -1094,7 +915,7 @@ export default function AdminProducts() {
                   <label className="flex items-center gap-2.5 text-xs font-semibold cursor-pointer">
                     <input
                       type="checkbox"
-                      className="accent-purple-600 rounded"
+                      className="accent-violet-600 rounded"
                       checked={Boolean(form.fulfillmentConfig?.autoDeliverKey)}
                       onChange={(e) =>
                         setForm({
@@ -1111,10 +932,10 @@ export default function AdminProducts() {
                 </div>
               )}
 
-              <Field label="Custom Delivery Instructions for Customer (Shown upon fulfillment)">
+              <Field label="Delivery instructions">
                 <textarea
                   rows={3}
-                  className="hexa-input text-xs"
+                  className="hexa-input !text-sm"
                   value={form.fulfillmentConfig?.customInstructions || ''}
                   onChange={(e) =>
                     setForm({
@@ -1122,27 +943,31 @@ export default function AdminProducts() {
                       fulfillmentConfig: { ...form.fulfillmentConfig, customInstructions: e.target.value },
                     })
                   }
-                  placeholder="e.g. 1. Go to https://redeem.game.com 2. Enter code 3. Restart game client."
                 />
               </Field>
 
               {/* Stock Management Settings */}
+              <label className="flex items-center gap-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] p-4 text-sm cursor-pointer">
+                <input type="checkbox" className="accent-violet-600" checked={Boolean(form.allowUnlimitedStock)} onChange={e => setForm({ ...form, allowUnlimitedStock: e.target.checked })} />
+                <span><span className="block font-semibold">Unlimited base stock</span><span className="block text-xs text-[var(--hexa-muted)]">Use for products without a finite inventory. Variants retain their own stock settings.</span></span>
+              </label>
               <div className="grid gap-4 sm:grid-cols-2 border-t border-[var(--hexa-border)] pt-4">
-                <Field label="Base Stock Units (Used if no variants)">
+                <Field label="Base stock (no variants)">
                   <input
                     type="number"
                     min="0"
-                    className="hexa-input"
+                    className="hexa-input !text-sm"
+                    disabled={form.allowUnlimitedStock}
                     value={form.stock}
                     onChange={(e) => setForm({ ...form, stock: e.target.value })}
                   />
                 </Field>
 
-                <Field label="Low Stock Warning Alert Threshold">
+                <Field label="Low stock threshold">
                   <input
                     type="number"
                     min="0"
-                    className="hexa-input"
+                    className="hexa-input !text-sm"
                     value={form.lowStockThreshold}
                     onChange={(e) => setForm({ ...form, lowStockThreshold: e.target.value })}
                   />
@@ -1169,33 +994,30 @@ export default function AdminProducts() {
                 />
               </div>
 
-              <Field label="Full Description / Buying Guide">
+              <Field label="Description">
                 <textarea
                   rows={4}
-                  className="hexa-input text-xs"
+                  className="hexa-input !text-sm"
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Detailed guidelines, terms, feature list, delivery steps..."
                 />
               </Field>
 
               <div className="rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)]/60 p-4 space-y-3">
                 <h4 className="text-xs font-bold text-[var(--hexa-text)]">Search Engine Optimization (SEO)</h4>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="SEO Meta Title">
+                  <Field label="SEO title">
                     <input
-                      className="hexa-input text-xs"
+                      className="hexa-input !text-sm"
                       value={form.seo?.title || ''}
                       onChange={(e) => setForm({ ...form, seo: { ...form.seo, title: e.target.value } })}
-                      placeholder="Title for Google search results"
                     />
                   </Field>
-                  <Field label="SEO Meta Description">
+                  <Field label="SEO description">
                     <input
-                      className="hexa-input text-xs"
+                      className="hexa-input !text-sm"
                       value={form.seo?.description || ''}
                       onChange={(e) => setForm({ ...form, seo: { ...form.seo, description: e.target.value } })}
-                      placeholder="Short description for search results"
                     />
                   </Field>
                 </div>
@@ -1207,8 +1029,8 @@ export default function AdminProducts() {
           {activeTab === 'guide_faqs' && (
             <div className="space-y-6">
               {/* Presets */}
-              <div className="rounded-xl border border-purple-500/20 bg-purple-500/[0.04] p-4">
-                <p className="text-xs font-bold text-purple-400 mb-2">⚡ Quick Templates (Click to Auto-fill FAQs & Steps):</p>
+              <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.04] p-4">
+                <p className="text-xs font-bold text-violet-500 mb-2">⚡ Quick Templates (Click to Auto-fill FAQs & Steps):</p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -1231,7 +1053,7 @@ export default function AdminProducts() {
                       })
                       notify('Streaming template loaded!')
                     }}
-                    className="rounded-lg bg-purple-500/10 border border-purple-500/30 px-3 py-1.5 text-xs font-semibold text-purple-300 hover:bg-purple-500/20"
+                    className="rounded-lg bg-violet-500/10 border border-violet-500/30 px-3 py-1.5 text-xs font-semibold text-violet-500 hover:bg-violet-500/20"
                   >
                     + Streaming Subscription Preset
                   </button>
@@ -1257,7 +1079,7 @@ export default function AdminProducts() {
                       })
                       notify('Game top-up template loaded!')
                     }}
-                    className="rounded-lg bg-purple-500/10 border border-purple-500/30 px-3 py-1.5 text-xs font-semibold text-purple-300 hover:bg-purple-500/20"
+                    className="rounded-lg bg-violet-500/10 border border-violet-500/30 px-3 py-1.5 text-xs font-semibold text-violet-500 hover:bg-violet-500/20"
                   >
                     + Game Direct Top-up Preset
                   </button>
@@ -1283,7 +1105,7 @@ export default function AdminProducts() {
                       })
                       notify('License key template loaded!')
                     }}
-                    className="rounded-lg bg-purple-500/10 border border-purple-500/30 px-3 py-1.5 text-xs font-semibold text-purple-300 hover:bg-purple-500/20"
+                    className="rounded-lg bg-violet-500/10 border border-violet-500/30 px-3 py-1.5 text-xs font-semibold text-violet-500 hover:bg-violet-500/20"
                   >
                     + Software License Preset
                   </button>
@@ -1310,7 +1132,7 @@ export default function AdminProducts() {
                   {(form.faqs || []).map((faq, idx) => (
                     <div key={idx} className="rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)]/50 p-4 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-purple-400">FAQ #{idx + 1}</span>
+                        <span className="text-xs font-bold text-violet-500">FAQ #{idx + 1}</span>
                         <button
                           type="button"
                           onClick={() => setForm({ ...form, faqs: form.faqs.filter((_, i) => i !== idx) })}
@@ -1320,8 +1142,8 @@ export default function AdminProducts() {
                         </button>
                       </div>
                       <input
-                        className="hexa-input text-xs"
-                        placeholder="Question (e.g. How to find my MLBB Zone ID?)"
+                        className="hexa-input !text-sm"
+                        placeholder="Question"
                         value={faq.question}
                         onChange={(e) => {
                           const updated = [...form.faqs]
@@ -1331,8 +1153,8 @@ export default function AdminProducts() {
                       />
                       <textarea
                         rows={2}
-                        className="hexa-input text-xs"
-                        placeholder="Detailed answer shown when expanded..."
+                        className="hexa-input !text-sm"
+                        placeholder="Answer"
                         value={faq.answer}
                         onChange={(e) => {
                           const updated = [...form.faqs]
@@ -1369,18 +1191,17 @@ export default function AdminProducts() {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Guide Main Title">
+                  <Field label="Guide title">
                     <input
-                      className="hexa-input text-xs"
-                      placeholder="e.g. How to activate and use this product"
+                      className="hexa-input !text-sm"
                       value={form.guide?.title || ''}
                       onChange={(e) => setForm({ ...form, guide: { ...(form.guide || {}), title: e.target.value } })}
                     />
                   </Field>
-                  <Field label="Video Tutorial URL (YouTube/Vimeo, optional)">
+                  <Field label="Video URL (optional)">
                     <input
-                      className="hexa-input text-xs"
-                      placeholder="https://www.youtube.com/watch?v=..."
+                      className="hexa-input !text-sm"
+                      placeholder="https://"
                       value={form.guide?.videoUrl || ''}
                       onChange={(e) => setForm({ ...form, guide: { ...(form.guide || {}), videoUrl: e.target.value } })}
                     />
@@ -1391,11 +1212,11 @@ export default function AdminProducts() {
                   {(form.guide?.steps || []).map((step, idx) => (
                     <div key={idx} className="rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)]/50 p-4 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-purple-400">Step {idx + 1}</span>
+                        <span className="text-xs font-bold text-violet-500">Step {idx + 1}</span>
                         <button
                           type="button"
                           onClick={() => {
-                            const updatedSteps = form.guide.steps.filter((_, i) => i !== idx)
+                            const updatedSteps = form.guide.steps.filter((_, i) => i !== idx).map((step, i) => ({ ...step, stepNumber: i + 1 }))
                             setForm({ ...form, guide: { ...form.guide, steps: updatedSteps } })
                           }}
                           className="text-xs text-rose-400 hover:underline"
@@ -1405,8 +1226,8 @@ export default function AdminProducts() {
                       </div>
                       <div className="grid gap-2 sm:grid-cols-2">
                         <input
-                          className="hexa-input text-xs"
-                          placeholder="Step title (e.g. Open Profile Page)"
+                          className="hexa-input !text-sm"
+                          placeholder="Step title"
                           value={step.title}
                           onChange={(e) => {
                             const steps = [...form.guide.steps]
@@ -1415,8 +1236,8 @@ export default function AdminProducts() {
                           }}
                         />
                         <input
-                          className="hexa-input text-xs"
-                          placeholder="Step screenshot/diagram image URL (optional)"
+                          className="hexa-input !text-sm"
+                          placeholder="Image URL (optional)"
                           value={step.imageUrl || ''}
                           onChange={(e) => {
                             const steps = [...form.guide.steps]
@@ -1427,8 +1248,8 @@ export default function AdminProducts() {
                       </div>
                       <textarea
                         rows={2}
-                        className="hexa-input text-xs"
-                        placeholder="Detailed instructions for this step..."
+                        className="hexa-input !text-sm"
+                        placeholder="Instructions"
                         value={step.description}
                         onChange={(e) => {
                           const steps = [...form.guide.steps]
@@ -1443,8 +1264,11 @@ export default function AdminProducts() {
             </div>
           )}
 
+          </motion.div>
+          </fieldset>
+
           {/* Modal Footer Controls */}
-          <div className="flex items-center justify-between border-t border-[var(--hexa-border)] pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hexa-border)] pt-4">
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -1453,7 +1277,7 @@ export default function AdminProducts() {
                   const idx = tabs.indexOf(activeTab)
                   if (idx > 0) setActiveTab(tabs[idx - 1])
                 }}
-                disabled={activeTab === 'general'}
+                disabled={saving || activeTab === 'general'}
                 className="hexa-btn-secondary !px-3 !py-2 text-xs disabled:opacity-40"
               >
                 &larr; Previous Step
@@ -1466,17 +1290,18 @@ export default function AdminProducts() {
                   const idx = tabs.indexOf(activeTab)
                   if (idx < tabs.length - 1) setActiveTab(tabs[idx + 1])
                 }}
-                disabled={activeTab === 'guide_faqs'}
+                disabled={saving || activeTab === 'guide_faqs'}
                 className="hexa-btn-secondary !px-3 !py-2 text-xs disabled:opacity-40"
               >
                 Next Step &rarr;
               </button>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               {editing && (
                 <button
                   type="button"
+                  disabled={saving}
                   onClick={() => {
                     setDeleteModal({
                       open: true,
@@ -1491,11 +1316,12 @@ export default function AdminProducts() {
                   <span>Delete Product</span>
                 </button>
               )}
-              <button type="button" onClick={() => setModal(false)} className="hexa-btn-secondary">
+              <button type="button" disabled={saving} onClick={() => setModal(false)} className="hexa-btn-secondary disabled:opacity-40">
                 Cancel
               </button>
-              <button className="hexa-btn">
-                {editing ? 'Save Product Changes' : 'Create Product'}
+              <button type="submit" disabled={saving} className="hexa-btn disabled:opacity-50">
+                {saving && <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />}
+                {saving ? 'Saving…' : editing ? 'Save changes' : 'Create product'}
               </button>
             </div>
           </div>
@@ -1510,17 +1336,7 @@ export default function AdminProducts() {
       >
         <div className="space-y-4">
           <div className="flex items-center gap-3 rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)]/60 p-3">
-            {deleteModal.product?.thumbnail?.url ? (
-              <img
-                src={deleteModal.product.thumbnail.url}
-                alt=""
-                className="h-12 w-12 rounded-lg object-cover border border-[var(--hexa-border)]"
-              />
-            ) : (
-              <div className="h-12 w-12 rounded-lg bg-purple-500/10 flex items-center justify-center text-purple-400 font-bold">
-                HEXA
-              </div>
-            )}
+            <ProductThumbnail product={deleteModal.product || {}} />
             <div className="min-w-0 flex-1">
               <h4 className="font-bold text-sm text-[var(--hexa-text)] truncate">
                 {deleteModal.product?.name}
@@ -1536,8 +1352,8 @@ export default function AdminProducts() {
               onClick={() => setDeleteModal((prev) => ({ ...prev, deleteMode: 'archive' }))}
               className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition ${
                 deleteModal.deleteMode === 'archive'
-                  ? 'border-purple-500 bg-purple-500/10'
-                  : 'border-[var(--hexa-border)] bg-[var(--hexa-card)] hover:border-purple-500/30'
+                  ? 'border-violet-500 bg-violet-500/10'
+                  : 'border-[var(--hexa-border)] bg-[var(--hexa-card)] hover:border-violet-500/30'
               }`}
             >
               <input
@@ -1550,7 +1366,7 @@ export default function AdminProducts() {
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-xs text-[var(--hexa-text)]">Archive Product (Safe / Soft Delete)</span>
-                  <span className="rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[10px] font-extrabold px-1.5 py-0.5">
+                  <span className="rounded-md bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-violet-500 text-[10px] font-extrabold px-1.5 py-0.5">
                     Recommended
                   </span>
                 </div>
@@ -1630,9 +1446,141 @@ export default function AdminProducts() {
 
 function Field({ label, children }) {
   return (
-    <label className="block">
-      <span className="hexa-label">{label}</span>
+    <label className="block min-w-0 space-y-1.5">
+      <span className="hexa-label !text-sm !font-medium">{label}</span>
       {children}
     </label>
   )
+}
+
+// Presentation helpers — no additional API calls or external image assets.
+const numberFormat = new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 })
+const formatNumber = value => numberFormat.format(Number(value) || 0)
+const money = value => `৳${formatNumber(value)}`
+const moneyRange = values => {
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  return min === max ? money(min) : `${money(min)} – ${money(max)}`
+}
+const getType = product => PRODUCT_TYPES.find(t => t.value === (product.productType === 'game' ? 'game_topup' : product.productType)) || PRODUCT_TYPES[6]
+
+function stockInfo(product) {
+  // Preserve the backend's base stock display and threshold semantics.
+  const unlimited = Boolean(product.allowUnlimitedStock)
+  const quantity = Number(product.stock ?? 0)
+  const threshold = Number(product.lowStockThreshold ?? 5)
+  return { unlimited, quantity, low: !unlimited && quantity <= threshold }
+}
+
+function Metric({ label, value, icon, note, loading, tone = 'neutral' }) {
+  const tones = {
+    neutral: 'bg-[var(--hexa-card)] text-[var(--hexa-muted)]',
+    emerald: 'bg-emerald-500/10 text-emerald-500',
+    amber: 'bg-amber-500/10 text-amber-500',
+    violet: 'bg-violet-500/10 text-violet-500',
+  }
+  return (
+    <div className="min-w-0 rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-surface)] p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-[var(--hexa-muted)] sm:text-sm">{label}</p>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tones[tone]}`}><HugeiconsIcon icon={icon} size={18} /></span>
+      </div>
+      {loading ? <div className="mt-3 h-8 w-16 animate-pulse rounded-lg bg-[var(--hexa-border)] motion-reduce:animate-none" /> : <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{formatNumber(value)}</p>}
+      <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--hexa-muted)]">{note}</p>
+    </div>
+  )
+}
+
+function ProductThumbnail({ product }) {
+  const src = typeof product.thumbnail === 'string' ? product.thumbnail : product.thumbnail?.url
+  return <ThumbnailImage key={src || 'no-image'} src={src} icon={getType(product).icon} />
+}
+
+function ThumbnailImage({ src, icon }) {
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--hexa-border)] bg-[var(--hexa-card)]">
+      {!src || failed ? <HugeiconsIcon icon={icon} size={22} className="text-[var(--hexa-muted)]" /> : <>
+        {!loaded && <div aria-hidden="true" className="absolute inset-0 animate-pulse bg-[var(--hexa-border)] motion-reduce:animate-none" />}
+        <img src={src} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 motion-reduce:transition-none ${loaded ? 'opacity-100' : 'opacity-0'}`} />
+      </>}
+    </div>
+  )
+}
+
+function ProductIdentity({ product, onEdit, disabled }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <ProductThumbnail product={product} />
+      <div className="min-w-0 max-w-[230px]">
+        <button type="button" disabled={disabled} onClick={() => onEdit(product._id)} title={product.name} className="block max-w-full truncate text-left text-sm font-semibold text-[var(--hexa-text)] transition-colors hover:text-violet-500 disabled:cursor-wait">{product.name || 'Untitled product'}</button>
+        <p title={[product.brand, product.slug && `/${product.slug}`].filter(Boolean).join(' · ')} className="mt-1 truncate text-xs text-[var(--hexa-muted)]">{[product.brand, product.slug && `/${product.slug}`].filter(Boolean).join(' · ') || 'No brand or slug'}</p>
+        {product.featured && <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-violet-500"><HugeiconsIcon icon={GiftIcon} size={11} /> Featured</span>}
+      </div>
+    </div>
+  )
+}
+
+function CategoryType({ product, categories }) {
+  const type = getType(product)
+  const category = product.category?.name || categories.find(c => c._id === (product.category?._id || product.category))?.name || 'Uncategorized'
+  return <div className="min-w-0 space-y-1.5"><p className="max-w-[160px] truncate text-xs font-medium text-[var(--hexa-text)]" title={category}>{category}</p><span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--hexa-border)] px-2 py-1 text-[11px] font-medium text-[var(--hexa-muted)]"><HugeiconsIcon icon={type.icon} size={13} />{type.badge}</span></div>
+}
+
+function PlanInfo({ product }) {
+  const variants = product.variants?.length || 0
+  const fields = product.customFields?.length || 0
+  return <div className="shrink-0"><p className="text-xs font-semibold text-[var(--hexa-text)]">{variants ? `${variants} ${variants === 1 ? 'variant' : 'variants'}` : 'Single product'}</p><p className="mt-1 text-[11px] text-[var(--hexa-muted)]">{fields} customer {fields === 1 ? 'field' : 'fields'}</p></div>
+}
+
+function PriceInfo({ product }) {
+  const plans = product.variants?.length ? product.variants : [product]
+  const prices = plans.map(v => Number(v.salePrice || v.regularPrice || 0))
+  const costs = plans.map(v => Number(v.purchasePrice ?? v.costPrice ?? 0))
+  // Calculate profit using each plan's own price/cost pair, not unrelated minima.
+  const known = plans.map((v, i) => ({ price: prices[i], cost: costs[i] })).filter(v => v.cost > 0)
+  const profits = known.map(v => v.price - v.cost)
+  const margins = known.filter(v => v.price > 0).map(v => Math.round((v.price - v.cost) / v.price * 100))
+  const worst = profits.length ? Math.min(...profits) : 0
+  const margin = margins.length ? (Math.min(...margins) === Math.max(...margins) ? `${margins[0]}%` : `${Math.min(...margins)}–${Math.max(...margins)}%`) : ''
+  return (
+    <div className="space-y-1 tabular-nums">
+      <p className="text-sm font-semibold leading-tight text-[var(--hexa-text)]">{moneyRange(prices)}</p>
+      {known.length ? <>
+        <p className="text-[11px] text-[var(--hexa-muted)]">Cost: {moneyRange(known.map(v => v.cost))}</p>
+        <p className={`text-[11px] font-medium ${worst < 0 ? 'text-rose-500' : 'text-emerald-500'}`}>Profit: {moneyRange(profits)}{margin && ` · ${margin}`}</p>
+        {known.length !== costs.length && <p className="text-[10px] text-[var(--hexa-muted)]">Some costs not set</p>}
+      </> : <p className="text-[11px] text-[var(--hexa-muted)]">Cost not set</p>}
+    </div>
+  )
+}
+
+function InventoryInfo({ product }) {
+  const stock = stockInfo(product)
+  const tone = stock.unlimited ? 'bg-sky-500' : stock.low ? 'bg-amber-500' : 'bg-emerald-500'
+  return <div className="space-y-1.5"><p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--hexa-text)]"><span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${tone}`} />{stock.unlimited ? 'Unlimited' : `${formatNumber(stock.quantity)} units`}</p><div><StatusBadge value={product.stockStatus || (stock.unlimited ? 'in_stock' : stock.quantity <= 0 ? 'out_of_stock' : stock.low ? 'low_stock' : 'in_stock')} /></div></div>
+}
+
+function ProductActions({ product, onStock, onEdit, onDuplicate, onDelete, opening }) {
+  const buttons = [
+    ...(!product.allowUnlimitedStock ? [{ label: 'Stock entry', icon: Coins01Icon, action: onStock, tone: 'hover:bg-emerald-500/10 hover:text-emerald-500' }] : []),
+    { label: 'Edit product', icon: Edit02Icon, action: p => onEdit(p._id), tone: 'hover:bg-violet-500/10 hover:text-violet-500' },
+    { label: 'Duplicate product', icon: Copy01Icon, action: p => onDuplicate(p._id), tone: 'hover:bg-violet-500/10 hover:text-violet-500' },
+    { label: 'Archive or delete', icon: Delete02Icon, action: onDelete, tone: 'hover:bg-rose-500/10 hover:text-rose-500' },
+  ]
+  return <div className="flex shrink-0 items-center gap-1">{buttons.map(b => <button key={b.label} type="button" title={b.label} aria-label={`${b.label}: ${product.name || 'product'}`} disabled={Boolean(opening)} onClick={() => b.action(product)} className={`inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--hexa-muted)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-40 ${b.tone}`}><HugeiconsIcon icon={b.icon} size={16} /></button>)}</div>
+}
+
+function CatalogEmpty({ icon, title, description, button, onClick }) {
+  return <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 px-5 py-12 text-center"><div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--hexa-border)] bg-[var(--hexa-card)] text-violet-500"><HugeiconsIcon icon={icon} size={25} /></div><div><h3 className="text-base font-semibold text-[var(--hexa-text)]">{title}</h3><p className="mt-1 max-w-sm text-sm leading-relaxed text-[var(--hexa-muted)]">{description}</p></div><button type="button" onClick={onClick} className="hexa-btn-secondary mt-1">{button}</button></div>
+}
+
+function CatalogSkeleton({ view }) {
+  const skeleton = 'rounded-md bg-[var(--hexa-border)]'
+  return <div role="status" aria-label="Loading products" className="animate-pulse motion-reduce:animate-none">
+    {view === 'table' && <div className="hidden overflow-hidden md:block"><div className="grid min-w-[1020px] grid-cols-7 gap-5 border-b border-[var(--hexa-border)] bg-[var(--hexa-card)] px-4 py-4">{Array.from({ length: 7 }, (_, i) => <div key={i} className={`${skeleton} h-3 w-20`} />)}</div>{Array.from({ length: 6 }, (_, i) => <div key={i} className="grid min-w-[1020px] grid-cols-7 items-center gap-5 border-b border-[var(--hexa-border)] px-4 py-4 last:border-b-0"><div className="flex items-center gap-2"><div className={`${skeleton} h-12 w-12 shrink-0 rounded-xl`} /><div className="flex-1 space-y-2"><div className={`${skeleton} h-3 w-full`} /><div className={`${skeleton} h-2 w-2/3`} /></div></div>{Array.from({ length: 6 }, (_, j) => <div key={j} className="space-y-2"><div className={`${skeleton} h-3 w-3/4`} /><div className={`${skeleton} h-2 w-1/2`} /></div>)}</div>)}</div>}
+    <div className={`${view === 'table' ? 'md:hidden' : ''} grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 2xl:grid-cols-3`}>{Array.from({ length: 6 }, (_, i) => <div key={i} className="space-y-4 rounded-2xl border border-[var(--hexa-border)] p-4"><div className="flex items-center gap-3"><div className={`${skeleton} h-12 w-12 rounded-xl`} /><div className="flex-1 space-y-2"><div className={`${skeleton} h-3 w-2/3`} /><div className={`${skeleton} h-2 w-1/2`} /></div></div><div className={`${skeleton} h-3 w-1/2`} /><div className={`${skeleton} h-12 w-full`} /><div className={`${skeleton} h-3 w-1/3`} /></div>)}</div>
+    <span className="sr-only">Loading catalog…</span>
+  </div>
 }
